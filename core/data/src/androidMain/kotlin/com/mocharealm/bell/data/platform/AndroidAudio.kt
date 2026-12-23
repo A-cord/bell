@@ -2,6 +2,8 @@
 package com.mocharealm.bell.data.platform
 
 import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.mocharealm.bell.data.playback.AndroidStemInference
 import com.mocharealm.bell.data.playback.HttpAudioSource
 import com.mocharealm.bell.data.playback.NativePlaybackTransitions
@@ -105,9 +107,13 @@ class AndroidAudio(
                 activeSource = null
                 try {
                     val accepted =
-                        if (source.url.startsWith("file:"))
-                            AudioEngine.playPath(File(URI(source.url)).absolutePath, paused)
-                        else playRemote(source, boundedPosition(positionMs), paused)
+                        when {
+                            source.url.startsWith("file:") ->
+                                AudioEngine.playPath(File(URI(source.url)).absolutePath, paused)
+                            source.url.startsWith("content:") ->
+                                playContent(source.url, boundedPosition(positionMs), paused)
+                            else -> playRemote(source, boundedPosition(positionMs), paused)
+                        }
                     check(accepted) { "foundation.audio could not open audio" }
                     if (positionMs > 0 && source.url.startsWith("file:"))
                         AudioEngine.seekTo(boundedPosition(positionMs))
@@ -143,6 +149,50 @@ class AndroidAudio(
             return accepted
         } finally {
             if (!accepted) input.close()
+        }
+    }
+
+    private fun playContent(uri: String, positionMs: Long, paused: Boolean): Boolean {
+        val input = openContentSource(uri)
+        var accepted = false
+        try {
+            accepted =
+                AudioEngine.playSource(
+                    input,
+                    true,
+                    positionMs,
+                    null,
+                    duration,
+                    paused,
+                )
+            return accepted
+        } finally {
+            if (!accepted) input.close()
+        }
+    }
+
+    private fun openContentSource(uri: String): AudioEngine.Source {
+        val descriptor =
+            checkNotNull(context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")) {
+                "Could not open this audio file"
+            }
+        val input = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+        val channel = input.channel
+        return object : AudioEngine.Source {
+            @Volatile private var closed = false
+
+            override fun readAt(offset: Long, buffer: ByteBuffer): Int =
+                if (closed) -1 else channel.read(buffer, offset)
+
+            override fun getSize(): Long = descriptor.statSize
+
+            override fun cancel() = close()
+
+            override fun close() {
+                if (closed) return
+                closed = true
+                runCatching { input.close() }
+            }
         }
     }
 
@@ -186,6 +236,22 @@ class AndroidAudio(
                     val accepted =
                         if (source.url.startsWith("file:")) {
                             AudioEngine.prepareTransitionPath(File(URI(source.url)).absolutePath, target.id, wire)
+                        } else if (source.url.startsWith("content:")) {
+                            val input = openContentSource(source.url)
+                            var prepared = false
+                            try {
+                                prepared =
+                                    AudioEngine.prepareTransitionSource(
+                                        input,
+                                        true,
+                                        durationMs,
+                                        target.id,
+                                        wire,
+                                    )
+                                prepared
+                            } finally {
+                                if (!prepared) input.close()
+                            }
                         } else {
                             val input = cache.open(source, 0)
                             var prepared = false
@@ -332,7 +398,11 @@ class AndroidAudio(
                 acceptNativeTransition()
                 val source = activeSource
                 val target = boundedPosition(positionMs)
-                if (source != null && !source.url.startsWith("file:")) {
+                if (
+                    source != null &&
+                        !source.url.startsWith("file:") &&
+                        !source.url.startsWith("content:")
+                ) {
                     check(playRemote(source, target, explicitlyPaused)) {
                         "foundation.audio could not seek audio"
                     }

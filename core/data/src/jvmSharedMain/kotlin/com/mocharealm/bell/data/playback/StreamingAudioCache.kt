@@ -59,6 +59,7 @@ internal fun mediaScope(session: Session): String {
     val account = session.storageServer.trimEnd('/').lowercase() + "/" + session.user.id
     return mediaHash(
         when (session.protocol) {
+            ServerProtocol.Device -> "Device/$account"
             ServerProtocol.Subsonic,
             ServerProtocol.Plex -> "${session.protocol.name}/$account"
             ServerProtocol.Jellyfin,

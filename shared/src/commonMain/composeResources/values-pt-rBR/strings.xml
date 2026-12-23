@@ -341,6 +341,7 @@
     <string name="server_type_choose">Escolher</string>
     <string name="server_type_detecting">Detectando…</string>
     <string name="server_type_plex_sign_in">Entrar com o Plex</string>
+    <string name="continue_to_device">Continuar</string>
     <string name="learn_more">Saiba mais</string>
     <string name="lyrics_character_count">%1$d de %2$d caracteres</string>
     <string name="settings_add_server">Adicionar servidor</string>

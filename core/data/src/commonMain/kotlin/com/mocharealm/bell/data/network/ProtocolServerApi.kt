@@ -19,6 +19,7 @@ internal class ProtocolServerApi(
 ) : ServerApi {
     private fun backend(protocol: ServerProtocol): ServerApi =
         when (protocol) {
+            ServerProtocol.Device,
             ServerProtocol.Jellyfin,
             ServerProtocol.Emby -> mediaBrowser
             ServerProtocol.Plex -> plex

@@ -366,6 +366,7 @@
     <string name="server_type_choose">选择</string>
     <string name="server_type_detecting">正在检测…</string>
     <string name="server_type_plex_sign_in">使用 Plex 登录</string>
+    <string name="continue_to_device">继续</string>
     <string name="settings_crossfade_duration">交叉淡化时长</string>
     <plurals name="settings_crossfade_seconds">
         <item quantity="other">%1$d 秒</item>

@@ -100,6 +100,8 @@ actual fun artworkShape(): androidx.compose.ui.graphics.Shape = RoundedRectangle
 actual fun isVibrantPlusSupported(): Boolean =
     android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.BAKLAVA
 
+actual fun supportsDeviceMusicLibrary(): Boolean = true
+
 @Composable
 actual fun BellBackHandler(enabled: Boolean, back: () -> Unit) {
     androidx.activity.compose.BackHandler(enabled, back)

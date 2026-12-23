@@ -22,6 +22,7 @@ import com.mocharealm.bell.resources.app_name
 import com.mocharealm.bell.resources.cancel
 import com.mocharealm.bell.resources.connect_library
 import com.mocharealm.bell.resources.connecting
+import com.mocharealm.bell.resources.continue_to_device
 import com.mocharealm.bell.resources.login_subtitle
 import com.mocharealm.bell.resources.password
 import com.mocharealm.bell.resources.server_address
@@ -35,6 +36,7 @@ import com.mocharealm.bell.ui.composables.BellGroup
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.referenceTopInset
+import com.mocharealm.bell.ui.composables.supportsDeviceMusicLibrary
 import com.mocharealm.bell.ui.screen.settings.ServerProtocolSelector
 import com.mocharealm.bell.ui.screen.settings.rememberServerProtocolSelection
 import com.mocharealm.bell.ui.utils.displayText
@@ -61,8 +63,11 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
             server,
             !observedState.loading,
             viewModel.detectServerProtocol,
+            if (supportsDeviceMusicLibrary()) ServerProtocol.Device else null,
         )
     val isPlex = protocol.selected == ServerProtocol.Plex
+    val isDevice =
+        supportsDeviceMusicLibrary() && protocol.selected == ServerProtocol.Device
     val openBrowser = LocalUriHandler.current
     val user = form.user
     val password = form.password
@@ -77,16 +82,22 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
             item { MusicText(text_login_subtitle, 20, color = Color(0xFF737373)) }
             item {
                 BellGroup {
-                    BellField(
-                        server,
-                        {
-                            if (!observedState.loading)
-                                viewModel.accept(LoginIntent.ServerChanged(it))
-                        },
-                        text_server_address,
+                    ServerProtocolSelector(
+                        protocol,
+                        !observedState.loading,
+                        includeDevice = supportsDeviceMusicLibrary(),
                     )
-                    ServerProtocolSelector(protocol, !observedState.loading)
-                    if (!isPlex) {
+                    if (!isDevice) {
+                        BellField(
+                            server,
+                            {
+                                if (!observedState.loading)
+                                    viewModel.accept(LoginIntent.ServerChanged(it))
+                            },
+                            text_server_address,
+                        )
+                    }
+                    if (!isPlex && !isDevice) {
                         BellField(
                             user,
                             { viewModel.accept(LoginIntent.UserChanged(it)) },
@@ -107,10 +118,13 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
                     when {
                         observedState.loading -> text_connecting
                         isPlex -> stringResource(Res.string.server_type_plex_sign_in)
+                        isDevice -> stringResource(Res.string.continue_to_device)
                         else -> text_connect_library
                     },
                     {
-                        if (isPlex) viewModel.signInWithPlex(openBrowser::openUri)
+                        if (isDevice)
+                            viewModel.accept(LoginIntent.SubmitWithProtocol(ServerProtocol.Device))
+                        else if (isPlex) viewModel.signInWithPlex(openBrowser::openUri)
                         else
                             protocol.selected?.let {
                                 viewModel.accept(LoginIntent.SubmitWithProtocol(it))
@@ -118,8 +132,8 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
                     },
                     Modifier.fillMaxWidth(),
                     !observedState.loading &&
-                        (isPlex || user.isNotBlank()) &&
-                        server.isNotBlank() &&
+                        (isDevice || isPlex || user.isNotBlank()) &&
+                        (isDevice || server.isNotBlank()) &&
                         protocol.canConnect,
                 )
             }
@@ -128,7 +142,7 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
                     BellButton(stringResource(Res.string.cancel), viewModel::cancelSignIn)
                 }
             }
-            if (savedServers.isNotEmpty()) {
+            if (!isDevice && savedServers.isNotEmpty()) {
                 item { MusicText(stringResource(Res.string.settings_server), 20) }
                 items(savedServers.size) { index ->
                     val server = savedServers[index]

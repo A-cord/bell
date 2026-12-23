@@ -7,6 +7,7 @@ import com.mocharealm.bell.domain.model.MusicErrorKind
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.error_connection
 import com.mocharealm.bell.resources.error_delete_forbidden
+import com.mocharealm.bell.resources.error_device_audio_permission
 import com.mocharealm.bell.resources.error_empty_station
 import com.mocharealm.bell.resources.error_invalid_argument
 import com.mocharealm.bell.resources.error_invalid_server
@@ -36,4 +37,6 @@ fun MusicError.displayText(): String =
         MusicErrorKind.PlaylistNameRequired -> stringResource(Res.string.error_playlist_name)
         MusicErrorKind.DeleteForbidden -> stringResource(Res.string.error_delete_forbidden)
         MusicErrorKind.InsufficientStorage -> stringResource(Res.string.error_storage_insufficient)
+        MusicErrorKind.DevicePermissionRequired ->
+            stringResource(Res.string.error_device_audio_permission)
     }

@@ -20,6 +20,8 @@ import org.jetbrains.compose.resources.stringResource
 
 expect fun isVibrantPlusSupported(): Boolean
 
+expect fun supportsDeviceMusicLibrary(): Boolean
+
 @Composable expect fun BellAppLocale(languageTag: String, content: @Composable () -> Unit)
 
 @Composable

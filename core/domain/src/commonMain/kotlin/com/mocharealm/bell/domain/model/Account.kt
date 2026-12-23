@@ -31,6 +31,7 @@ data class Session(
 
 @Serializable
 enum class ServerProtocol {
+    Device,
     Jellyfin,
     Emby,
     Subsonic,

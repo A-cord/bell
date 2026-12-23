@@ -30,6 +30,7 @@
 
     <string name="connect_library">Connect to library</string>
     <string name="connecting">Connecting…</string>
+    <string name="continue_to_device">Continue</string>
     <string name="contributor">Contributor</string>
     <string name="create">Create</string>
     <string name="create_playlist">Create playlist</string>
@@ -81,6 +82,7 @@
     <string name="no_lyrics">No lyrics available</string>
     <string name="delete_playlist_warning">This playlist will be deleted from the server. The song files will remain.</string>
     <string name="delete_media_warning">The server will delete this item and may also delete its media file. This action can’t be undone.</string>
+    <string name="error_device_audio_permission">Allow Bell to access audio files on this device to browse your music.</string>
     <string name="error_connection">Connection or playback failed. Check the server, network, and audio format.</string>
     <string name="error_unauthorized">Your session has expired, or the username or password is incorrect.</string>
     <string name="no_music">No music</string>

@@ -63,6 +63,7 @@ internal fun AccountSettings(
     sessionRevision: Long,
 ) {
     val openBrowser = LocalUriHandler.current
+    val isDevice = accountActions.operations.protocol == ServerProtocol.Device
     val title = stringResource(Res.string.account)
     val personalInformation = stringResource(Res.string.settings_personal_information)
     val quickConnect = stringResource(Res.string.settings_quick_connect)
@@ -129,30 +130,32 @@ internal fun AccountSettings(
                         else navigate(Routes.settingsInfo(Routes.SettingsAccount, "devices"))
                     }
                 }
-                SettingsGroup(groupColor) {
-                    SettingsValueRow(
-                        serverTitle,
-                        serverName,
-                        foreground,
-                        secondary,
-                        disclosure = true,
-                        showTopSeparator = false,
-                        onClick = {
-                            navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-name"))
-                        },
-                    )
-                    SettingsDivider(dark)
-                    SettingsValueRow(
-                        addresses,
-                        server,
-                        foreground,
-                        secondary,
-                        multiline = true,
-                        disclosure = true,
-                        onClick = {
-                            navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-address"))
-                        },
-                    )
+                if (!isDevice) {
+                    SettingsGroup(groupColor) {
+                        SettingsValueRow(
+                            serverTitle,
+                            serverName,
+                            foreground,
+                            secondary,
+                            disclosure = true,
+                            showTopSeparator = false,
+                            onClick = {
+                                navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-name"))
+                            },
+                        )
+                        SettingsDivider(dark)
+                        SettingsValueRow(
+                            addresses,
+                            server,
+                            foreground,
+                            secondary,
+                            multiline = true,
+                            disclosure = true,
+                            onClick = {
+                                navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-address"))
+                            },
+                        )
+                    }
                 }
                 SettingsGroup(groupColor) {
                     SettingsActionRow(

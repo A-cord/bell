@@ -14,6 +14,7 @@ import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.mocharealm.bell.data.network.createServerApi
+import com.mocharealm.bell.data.network.AndroidDeviceMusicApi
 import com.mocharealm.bell.data.network.networkMusicError
 import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.AndroidAudio
@@ -53,7 +54,7 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
             )
         val media = androidMediaLibrary(this, client, api, diagnostics)
         startBell(
-            api.repositories(),
+            AndroidDeviceMusicApi(this, api).repositories(),
             PersistentActiveSessionRepository(sessionStore),
             PersistentClientPreferencesRepository(sessionStore),
             sessionStore.deviceId,

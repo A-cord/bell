@@ -25,8 +25,9 @@ class ManageAccount(
     val supportsPasswordChange
         get() =
             sessions.current.value?.let {
-                it.protocol != ServerProtocol.Subsonic ||
-                    it.server.startsWith("https://", ignoreCase = true)
+                it.protocol != ServerProtocol.Device &&
+                    (it.protocol != ServerProtocol.Subsonic ||
+                        it.server.startsWith("https://", ignoreCase = true))
             } ?: false
 
     suspend fun quickConnectEnabled() = account.quickConnectEnabled(session())

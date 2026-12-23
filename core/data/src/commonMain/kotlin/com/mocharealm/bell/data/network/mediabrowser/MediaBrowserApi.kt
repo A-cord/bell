@@ -597,6 +597,7 @@ open class MediaBrowserApi(
         when (session.protocol) {
             ServerProtocol.Jellyfin -> JellyfinDialect.supports(feature)
             ServerProtocol.Emby -> EmbyDialect.supports(feature)
+            ServerProtocol.Device,
             ServerProtocol.Subsonic,
             ServerProtocol.Plex -> false
         }

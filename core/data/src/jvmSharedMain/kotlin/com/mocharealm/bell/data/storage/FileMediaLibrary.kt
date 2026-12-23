@@ -11,6 +11,7 @@ import com.mocharealm.bell.domain.model.AudioQuality
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.PlaybackSource
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.playback.PlaybackCheckpoint
 import com.mocharealm.bell.domain.playback.PlaybackCheckpointStore
@@ -187,6 +188,16 @@ class FileMediaLibrary(
         item: Item,
     ): PlaybackSource =
         withContext(Dispatchers.IO) {
+            // Device sessions expose MediaStore content URIs rather than server streams. Keep
+            // those URIs intact; AndroidAudio opens them through ContentResolver.
+            if (session.protocol == ServerProtocol.Device) {
+                return@withContext audioSource(
+                    streams,
+                    session,
+                    item,
+                    AudioQuality.Original,
+                )
+            }
             val a = account(session)
             val target = File(a.directory(item.id), "audio.media")
             if (a.index.entries[item.id]?.audio == true && target.isFile && target.length() > 0)
@@ -217,6 +228,7 @@ class FileMediaLibrary(
         }
 
     override suspend fun prefetch(session: Session, item: Item) {
+        if (session.protocol == ServerProtocol.Device) return
         val source = source(remote(), session, item)
         if (!source.url.startsWith("file:")) audioCache.prefetch(source)
     }
@@ -305,6 +317,7 @@ class FileMediaLibrary(
     }
 
     override suspend fun cancelDownload(session: Session, item: Item) {
+        if (session.protocol == ServerProtocol.Device) return
         val a = account(session)
         a.lock.withLock {
             a.requests = a.requests - item.id
@@ -317,6 +330,7 @@ class FileMediaLibrary(
     }
 
     override suspend fun recordDownloadedPlayback(session: Session, id: String) {
+        if (session.protocol == ServerProtocol.Device) return
         withContext(Dispatchers.IO) {
             val account = account(session)
             account.lock.withLock {
@@ -420,6 +434,7 @@ class FileMediaLibrary(
 
     override suspend fun removeDownload(session: Session, item: Item) =
         withContext(Dispatchers.IO) {
+            if (session.protocol == ServerProtocol.Device) return@withContext
             val a = account(session)
             requestLocks
                 .computeIfAbsent(mediaScope(session) + item.id) { Mutex() }
@@ -799,6 +814,7 @@ class FileMediaLibrary(
         tracks: List<Item>,
     ) =
         withContext(Dispatchers.IO) {
+            if (session.protocol == ServerProtocol.Device) return@withContext
             val api = remote()
             val a = account(session)
             val request = DownloadRequest(item, tracks)
@@ -879,6 +895,7 @@ class FileMediaLibrary(
 
     override suspend fun refresh(session: Session, force: Boolean) =
         withContext(Dispatchers.IO) {
+            if (session.protocol == ServerProtocol.Device) return@withContext
             val api = remote()
             refreshLock.withLock {
                 val a = account(session)

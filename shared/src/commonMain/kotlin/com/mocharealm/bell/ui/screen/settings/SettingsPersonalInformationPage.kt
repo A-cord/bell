@@ -48,7 +48,8 @@ internal fun PersonalInformationSettings(
                     SettingsDivider(dark)
                     SettingsTextActionRow(
                         changeAvatar,
-                        enabled = protocol != ServerProtocol.Subsonic,
+                        enabled =
+                            protocol != ServerProtocol.Subsonic && protocol != ServerProtocol.Device,
                     ) {
                         if (protocol == ServerProtocol.Plex) {
                             uriHandler.openUri("https://app.plex.tv/desktop/#!/settings/account")

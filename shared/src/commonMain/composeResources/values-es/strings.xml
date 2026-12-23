@@ -157,6 +157,7 @@
     <string name="server_type_choose">Elegir</string>
     <string name="server_type_detecting">Detectando…</string>
     <string name="server_type_plex_sign_in">Iniciar sesión con Plex</string>
+    <string name="continue_to_device">Continuar</string>
     <string name="settings">Ajustes</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_data">Datos</string>

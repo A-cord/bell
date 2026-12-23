@@ -14,6 +14,7 @@ enum class MusicErrorKind {
     PlaylistNameRequired,
     DeleteForbidden,
     InsufficientStorage,
+    DevicePermissionRequired,
 }
 
 data class MusicError(val kind: MusicErrorKind, val status: Int? = null)

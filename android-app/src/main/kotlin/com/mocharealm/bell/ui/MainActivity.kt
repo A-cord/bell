@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import com.mocharealm.bell.data.platform.DeviceAudioPermissionBroker
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -40,6 +41,10 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
                 Build.VERSION.SDK_INT < 37 ||
                     checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") ==
                         PackageManager.PERMISSION_GRANTED
+        }
+    private val deviceAudioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            DeviceAudioPermissionBroker.finish(it)
         }
 
     override fun onStop() {
@@ -77,6 +82,9 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DeviceAudioPermissionBroker.attach {
+            deviceAudioPermission.launch(Manifest.permission.READ_MEDIA_AUDIO)
+        }
         enableEdgeToEdge()
         io.github.neoruaa.glasmio.glass.render.configureGlassDynamicRange(window, false)
         localNetworkGranted =
@@ -128,5 +136,10 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
                     }
                 }
         }
+    }
+
+    override fun onDestroy() {
+        DeviceAudioPermissionBroker.detach()
+        super.onDestroy()
     }
 }
