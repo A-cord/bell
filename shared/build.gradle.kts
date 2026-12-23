@@ -84,6 +84,10 @@ val prepareLicenseResources =
         into(layout.buildDirectory.dir("generated/thirdParty/composeResources"))
     }
 
+// Use string coordinates for phonetics artifacts so the per-dependency exclude
+// action configures mutable external dependencies instead of immutable catalog objects.
+val phoneticsVersion = libs.versions.phonetics.get()
+
 tasks.withType<Test>().configureEach {
     val nativeDir =
         providers.gradleProperty("desktopAudioDir").orElse("vendor/foundation-audio").get()
@@ -113,11 +117,13 @@ kotlin {
         commonMain.dependencies {
             api(project(":core:domain"))
             api(project(":core:playback"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
+            // The Android application module also hosts DeviceMusicLibrary and therefore
+            // compiles against these Compose APIs and Compose Resources directly.
+            api(compose.runtime)
+            api(compose.foundation)
             implementation(compose.animation)
-            implementation(compose.material3)
-            implementation(compose.components.resources)
+            api(compose.material3)
+            api(compose.components.resources)
             implementation(libs.reorderable)
             implementation(libs.coroutines.core)
             implementation(libs.koin.core)
@@ -125,6 +131,18 @@ kotlin {
             implementation(libs.coil.network.ktor3)
             api(project(":accord-lyrics-core"))
             api(project(":accord-lyrics-ui"))
+            implementation("com.mocharealm.accompanist:lyrics-phonetics-runtime:$phoneticsVersion") {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
+            implementation("com.mocharealm.accompanist:lyrics-phonetics-data-mandarin:$phoneticsVersion") {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
+            implementation("com.mocharealm.accompanist:lyrics-phonetics-data-cantonese:$phoneticsVersion") {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
+            implementation("com.mocharealm.accompanist:lyrics-phonetics-data-japanese:$phoneticsVersion") {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
         }
         androidMain {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
@@ -154,22 +172,6 @@ kotlin {
             implementation(libs.ktor.client.mock)
             implementation(libs.coroutines.test)
         }
-    }
-}
-
-// Add phonetics artifacts to commonMain and exclude their published lyrics-core transitives.
-dependencies {
-    add("commonMainImplementation", libs.lyrics.phonetics.runtime.get()) {
-        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
-    }
-    add("commonMainImplementation", libs.lyrics.phonetics.data.mandarin.get()) {
-        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
-    }
-    add("commonMainImplementation", libs.lyrics.phonetics.data.cantonese.get()) {
-        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
-    }
-    add("commonMainImplementation", libs.lyrics.phonetics.data.japanese.get()) {
-        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
     }
 }
 

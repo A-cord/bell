@@ -1,34 +1,33 @@
 # Bell × Accord integration build audit
 
-## Applied correction
+## Latest build-script correction
 
-The four phonetics artifacts are now declared through the project-level Gradle dependency handler, targeting `commonMainImplementation`:
+The four phonetics artifacts are declared inside `kotlin.sourceSets.commonMain.dependencies` using Maven string coordinates and the version read from `libs.versions.phonetics`. Each dependency excludes its published `lyrics-core` transitive dependency so Bell resolves the locally vendored `:accord-lyrics-core` module consistently.
 
-- `lyrics-phonetics-runtime`
-- `lyrics-phonetics-data-mandarin`
-- `lyrics-phonetics-data-cantonese`
-- `lyrics-phonetics-data-japanese`
+The string coordinates are deliberate. The earlier version-catalog `Provider<MinimalExternalModuleDependency>` form could not be passed to the dependency-configuration overload used to attach `exclude(...)`; those minimal dependencies are immutable. The previous `add("implementation", ...)` form was also invalid inside the Kotlin source-set dependency collection. The current declarations use the source-set `implementation(String)` form with a per-dependency exclusion.
 
-Each dependency excludes the published `com.mocharealm.accompanist:lyrics-core` artifact because Bell includes the Accord lyrics-core source as `:accord-lyrics-core`.
-
-This deliberately avoids calling `add("implementation", ...)` from inside a Kotlin Multiplatform source-set dependency block, where `add` resolves to the Kotlin source-set collection method rather than Gradle's dependency handler.
+The Android host module's `DeviceMusicLibrary.kt` imports Compose Runtime, Foundation, Material 3 and Compose Resources directly. Those Compose dependencies are exposed from `shared` with `api(...)` so the Android host receives them on its compile classpath through `implementation(project(":shared"))`.
 
 ## Static checks completed
 
 - All 16 XML files parsed successfully.
 - `gradle/libs.versions.toml` parsed successfully.
-- The default strings resource has 374 string IDs and no duplicate IDs.
-- All string resources referenced by `DeviceMusicLibrary.kt` exist.
-- Both vendored Accord modules have build scripts and are included in `settings.gradle.kts`.
-- The incorrect source-set `add("implementation", ...)` declarations are absent.
-- Exactly four project-level `commonMainImplementation` dependency declarations are present.
-- The package archive was checked for ZIP integrity.
+- The default strings resource has 374 IDs with no duplicate IDs.
+- String resource references across the Kotlin source tree were checked against the default strings resource; no missing IDs were found.
+- All 574 Kotlin files were scanned for missing `Res.string` references and forbidden wildcard imports; no issues were found.
+- The modified Kotlin files were passed through the standalone Kotlin parser. It reported no parser/syntax diagnostics; type checking is not possible without Bell's Android, Compose and Kotlin Multiplatform classpaths.
+- The changed Kotlin call chains were checked: `PlayerScreen` → `PlayerPanelContent` → `PlayerLyricsPanel`; `PlayerScreen` → `PlayerArtworkHeader`; `BellPlayerOverlay` → `AmbientArtwork` → `MusicMeshBackground`.
+- The new lyrics projects have build scripts, source files and retained license files, and are included in `settings.gradle.kts`.
+- The four phonetics dependency coordinates and their `0.1.0` version were checked against published Maven Central metadata.
+- The four phonetics artifacts use string-coordinate declarations with per-artifact exclusions. The Kotlin Gradle Plugin API explicitly provides `implementation(String, ExternalModuleDependency.() -> Unit)`, which is the form used here.
+- Compose Runtime, Foundation, Material 3 and Compose Resources are exported from `shared` because the Android host references these APIs directly.
+- The archive passed ZIP integrity validation.
 
 ## Not verified
 
-A Gradle build could not be run in the inspection environment because the Gradle 9.9.2 wrapper distribution could not be downloaded: DNS/network access to `services.gradle.org` was unavailable. Therefore this audit does not claim that Kotlin/Android compilation or the requested GitHub Actions tasks pass.
+A full Gradle configuration/build could not be run in this inspection environment. The Gradle 9.9.2 wrapper attempted to download from `services.gradle.org`, but DNS resolution failed with `UnknownHostException`. Standalone `kotlinc` does not have the Android, Compose, Kotlin Multiplatform or Gradle plugin classpaths and therefore cannot replace the project's Gradle compile.
 
-Run the repository's normal CI workflow after applying this archive. Any remaining compiler or dependency-resolution failures must be fixed against the actual CI output; static inspection cannot guarantee a clean build.
+Consequently this package is **statically audited but not build-verified**. I cannot guarantee that the exact GitHub Actions command will pass until that command runs with the repository's Android SDK/NDK, initialized Git submodules, Gradle 9.9.2 and dependency repositories available. Existing deprecation notices in Gradle are warnings, not the reported fatal error.
 
 ## Known runtime scope
 
