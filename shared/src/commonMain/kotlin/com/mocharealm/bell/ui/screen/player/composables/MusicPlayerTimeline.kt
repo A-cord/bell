@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.buffering
+import com.mocharealm.bell.resources.mixing
 import com.mocharealm.bell.resources.original_audio
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
