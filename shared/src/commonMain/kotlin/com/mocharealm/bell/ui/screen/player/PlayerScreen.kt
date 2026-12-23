@@ -100,6 +100,7 @@ import com.mocharealm.bell.ui.composables.MusicMenu
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuSource
 import com.mocharealm.bell.ui.composables.MusicMenuStyle
+import com.mocharealm.bell.ui.composables.PlayerVisualSettings
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.rememberDeviceVolume
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
@@ -124,7 +125,7 @@ internal data class PlayerScreenActions(
     val songMenu: (Item, (() -> Unit)?, () -> Unit) -> List<MusicMenuAction>,
     val artistMenu: (Item, () -> Unit) -> List<MusicMenuAction>,
     val addSongsToQueue: () -> Unit,
-    val ambientArtwork: @Composable (Item, Boolean, Boolean, Boolean, Modifier) -> Unit,
+    val ambientArtwork: @Composable (Item, Boolean, Boolean, Boolean, PlayerVisualSettings, Modifier) -> Unit,
     val outputMenu: @Composable (Modifier, Boolean) -> Unit,
 )
 
@@ -215,7 +216,20 @@ internal fun PlayerScreen(
     val showPronunciationPreference = clientPreferences["lyrics.showPronunciation"] != "false"
     val dynamicBackgroundEnabled = clientPreferences["player.dynamicBackground"] != "false"
     val audioReactiveBackground =
-        remote == null && clientPreferences["player.audioReactiveBackground"] == "true"
+        remote == null && clientPreferences["player.audioReactiveBackground"] != "false"
+    val playerVisualSettings = PlayerVisualSettings(
+        musicReaction = clientPreferences["player.musicReaction"] != "false",
+        particles = clientPreferences["player.particles"] != "false",
+        backgroundIntensity =
+            (clientPreferences["player.backgroundIntensity"]?.toFloatOrNull() ?: 100f)
+                .coerceIn(0f, 200f) / 100f,
+        reactionSensitivity =
+            (clientPreferences["player.reactionSensitivity"]?.toFloatOrNull() ?: 100f)
+                .coerceIn(0f, 200f) / 100f,
+        particleSpeed =
+            (clientPreferences["player.particleSpeed"]?.toFloatOrNull() ?: 100f)
+                .coerceIn(0f, 300f) / 100f,
+    )
 
     val text_favorite_songs = stringResource(Res.string.favorite_songs)
     val text_lyrics = stringResource(Res.string.lyrics)
@@ -505,6 +519,7 @@ internal fun PlayerScreen(
                                 dynamicBackgroundEnabled,
                                 audioReactiveBackground,
                                 panel == PlayerPanel.Lyrics,
+                                playerVisualSettings,
                                 Modifier.graphicsLayer { alpha = motion?.progress ?: 1f }
                                     .then(
                                         if (lyricsShareVisible)
@@ -617,6 +632,7 @@ internal fun PlayerScreen(
                                 tabletLandscape = tabletLandscape,
                                 pressedOnScreen = pressedOnScreen,
                                 currentPosition = { position.intValue },
+                                isPlaying = !screenState.audio.paused,
                                 onToggleControls = {
                                     viewModel.accept(PlayerIntent.ToggleControls)
                                     interaction++
@@ -642,6 +658,10 @@ internal fun PlayerScreen(
                                 coverSide = coverSide,
                                 pausedCoverScale = pausedCoverScale,
                                 compact = compact,
+                                artworkBreathingEnabled = clientPreferences["player.artworkBreathing"] == "true",
+                                artworkBreathingAmount =
+                                    (clientPreferences["player.artworkBreathingAmount"]?.toFloatOrNull() ?: 50f)
+                                        .coerceIn(0f, 100f) / 100f,
                                 titleX = titleX,
                                 titleY = titleY,
                                 metadataHeight = metadataHeight,

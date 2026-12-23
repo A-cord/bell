@@ -63,6 +63,9 @@ internal fun rememberMusicLyricsTypography(
                 fontSize = size.sp,
                 lineHeight = TextUnit.Unspecified,
                 fontWeight = weight,
+                // Accord Revision 10 disables kerning and ligature substitution so letters
+                // retain separate animated glyph positions instead of visually fusing.
+                fontFeatureSettings = "'kern' 0, 'liga' 0, 'clig' 0",
                 textMotion = motion,
                 platformStyle = musicPlatformTextStyle(),
                 lineHeightStyle = MusicLineHeightStyle,

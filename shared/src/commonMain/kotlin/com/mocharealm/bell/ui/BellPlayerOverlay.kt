@@ -19,6 +19,7 @@ import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.MusicArtworkState
+import com.mocharealm.bell.ui.composables.PlayerVisualSettings
 import com.mocharealm.bell.ui.composables.MusicOutputMenu
 import com.mocharealm.bell.ui.composables.playerArtistMenu
 import com.mocharealm.bell.ui.composables.songMenu
@@ -104,7 +105,7 @@ internal fun BellPlayerOverlay(
                 )
             },
             addSongsToQueue = actions.addSongsToQueue,
-            ambientArtwork = { item, dynamicBackground, audioReactive, showLyrics, modifier ->
+            ambientArtwork = { item, dynamicBackground, audioReactive, showLyrics, visualSettings, modifier ->
                 AmbientArtwork(
                     artworkState = state.artwork,
                     item = item,
@@ -116,6 +117,7 @@ internal fun BellPlayerOverlay(
                     audioReactive = audioReactive,
                     showLyrics = showLyrics,
                     readVisualSpectrum = viewModel::readVisualSpectrum,
+                    visualSettings = visualSettings,
                     modifier = modifier,
                 )
             },

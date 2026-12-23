@@ -123,12 +123,20 @@ kotlin {
             implementation(libs.koin.core)
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
-            api(libs.lyrics.core)
-            api(libs.lyrics.ui)
-            implementation(libs.lyrics.phonetics.runtime)
-            implementation(libs.lyrics.phonetics.data.mandarin)
-            implementation(libs.lyrics.phonetics.data.cantonese)
-            implementation(libs.lyrics.phonetics.data.japanese)
+            api(project(":accord-lyrics-core"))
+            api(project(":accord-lyrics-ui"))
+            implementation(libs.lyrics.phonetics.runtime) {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
+            implementation(libs.lyrics.phonetics.data.mandarin) {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
+            implementation(libs.lyrics.phonetics.data.cantonese) {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
+            implementation(libs.lyrics.phonetics.data.japanese) {
+                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+            }
         }
         androidMain {
             kotlin.srcDir("src/jvmSharedMain/kotlin")

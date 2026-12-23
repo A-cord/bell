@@ -20,7 +20,10 @@ import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 import org.koin.core.context.GlobalContext
 
 @Composable
-fun BellApp() {
+fun BellApp(
+    onUseDeviceMusic: (() -> Unit)? = null,
+    onConnectServer: (() -> Unit) -> Unit = { action -> action() },
+) {
     val koin = androidx.compose.runtime.remember { GlobalContext.get() }
     val preferences by koin.get<ClientPreferencesRepository>().values.collectAsState()
     val session by koin.get<ActiveSessionRepository>().current.collectAsState()
@@ -58,6 +61,8 @@ fun BellApp() {
                     preferences,
                     darkTheme,
                     initialRoute,
+                    onUseDeviceMusic,
+                    onConnectServer,
                 )
             }
         }

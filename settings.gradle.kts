@@ -19,6 +19,7 @@ dependencyResolutionManagement {
         }
         google()
         mavenCentral()
+        maven("https://jitpack.io")
     }
 }
 
@@ -52,3 +53,7 @@ listOf("core", "glass", "icons", "ui", "scaffold").forEach {
     include(":glasmio-$it")
     project(":glasmio-$it").projectDir = file("vendor/Glasmio/glasmio-$it")
 }
+
+include(":accord-lyrics-core", ":accord-lyrics-ui")
+project(":accord-lyrics-core").projectDir = file("vendor/accord-lyrics-core")
+project(":accord-lyrics-ui").projectDir = file("vendor/accord-lyrics-ui")

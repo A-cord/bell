@@ -131,6 +131,8 @@ internal fun BellAppContent(
     preferences: Map<String, String>,
     darkTheme: Boolean,
     initialRoute: String,
+    onUseDeviceMusic: (() -> Unit)?,
+    onConnectServer: (() -> Unit) -> Unit,
 ) {
     val displayLocaleTag = preferences["general.language"] ?: "system"
 
@@ -416,7 +418,7 @@ internal fun BellAppContent(
             (albumDetailState.album != null)
     )
     when {
-        session == null -> LoginScreen(loginViewModel)
+        session == null -> LoginScreen(loginViewModel, onUseDeviceMusic, onConnectServer)
         else ->
             Box {
                 CompositionLocalProvider(

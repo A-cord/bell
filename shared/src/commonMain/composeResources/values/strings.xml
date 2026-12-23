@@ -395,4 +395,20 @@
     <string name="pinned_items">Pins</string>
     <string name="edit_sidebar">Edit</string>
     <string name="hide_sidebar">Hide sidebar</string>
+    <string name="settings_player_effects">Player effects</string>
+    <string name="settings_music_reaction">React to music</string>
+    <string name="settings_particles">Floating particles</string>
+    <string name="settings_background_intensity">Background intensity</string>
+    <string name="settings_reaction_sensitivity">Music reaction sensitivity</string>
+    <string name="settings_particle_speed">Particle speed</string>
+    <string name="settings_artwork_breathing">Artwork breathing animation</string>
+    <string name="settings_artwork_breathing_amount">Breathing intensity</string>
+    <string name="settings_player_effects_help">Adjust the player ambience, music response, particle motion and cover animation independently. Audio response uses the player’s playback spectrum, not the microphone.</string>
+    <string name="login_device_music">Play music on this device</string>
+    <string name="login_connect_server_optional">Connect to a Jellyfin / Emby / Plex server (optional)</string>
+    <string name="login_choose_source">Choose a music source to get started. You can connect a server later.</string>
+    <string name="device_music">Device music</string>
+    <string name="device_music_subtitle">On this device</string>
+    <string name="device_music_loading">Loading…</string>
+    <string name="device_music_no_files">No music files were found. Add audio files to your device and reopen this library.</string>
 </resources>

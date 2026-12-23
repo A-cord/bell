@@ -536,6 +536,7 @@ internal fun AmbientArtwork(
         it.fill(0f)
         false
     },
+    visualSettings: PlayerVisualSettings = PlayerVisualSettings(),
     modifier: Modifier = Modifier,
     animateColorChanges: Boolean = true,
 ) {
@@ -560,6 +561,7 @@ internal fun AmbientArtwork(
             showLyrics,
             readVisualSpectrum,
             loadArtworkPixels,
+            visualSettings,
             modifier,
         )
         return
@@ -652,5 +654,6 @@ internal expect fun MusicMeshBackground(
     showLyrics: Boolean,
     readVisualSpectrum: (FloatArray) -> Boolean,
     loadArtworkPixels: suspend (String) -> ByteArray,
+    visualSettings: PlayerVisualSettings,
     modifier: Modifier,
 )

@@ -3,6 +3,8 @@
     Bell
 </h1>
 
+> **Unofficial development fork.** This branch contains experimental device-library and player-visual changes for review, testing, and contribution. It is not an official Bell release.
+
 <a href="https://github.com/6xingyv/bell/stargazers">
     <img src="https://img.shields.io/github/stars/6xingyv/bell?style=social" alt="Stars">
 </a>

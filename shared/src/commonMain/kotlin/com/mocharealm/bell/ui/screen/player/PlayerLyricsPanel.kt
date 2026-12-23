@@ -15,6 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +40,7 @@ import androidx.compose.ui.unit.toSize
 import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsScrollChain
 import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeBreathingDotsDefaults
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
 import com.mocharealm.bell.domain.model.LyricKind
@@ -60,12 +64,33 @@ internal fun PlayerLyricsPanel(
     tabletLandscape: Boolean,
     pressedOnScreen: Offset?,
     currentPosition: () -> Int,
+    isPlaying: Boolean,
     onToggleControls: () -> Unit,
     onRevealControls: () -> Unit,
     onSeek: (Long) -> Unit,
     onOpenLyricsShare: (LyricsExcerpt, Rect?) -> Unit,
 ) {
     val density = LocalDensity.current
+    val sourcePosition = currentPosition().coerceAtLeast(0)
+    var interpolatedPosition by remember { mutableIntStateOf(sourcePosition) }
+    // Bell's playback state reports position at a coarser cadence. Interpolate on
+    // display frames so Accompanist's per-glyph timing remains continuous like Accord.
+    LaunchedEffect(sourcePosition, isPlaying) {
+        if (!isPlaying) {
+            interpolatedPosition = sourcePosition
+        } else {
+            val anchor = withFrameNanos { it }
+            while (true) {
+                withFrameNanos { frame ->
+                    val elapsedMs = ((frame - anchor).coerceAtLeast(0L) / 1_000_000L)
+                    interpolatedPosition =
+                        (sourcePosition.toLong() + elapsedMs)
+                            .coerceAtMost(Int.MAX_VALUE.toLong())
+                            .toInt()
+                }
+            }
+        }
+    }
     val lyricsList = rememberLyricsLazyListState()
     val textLyricsList = rememberLazyListState()
     val lyricTextMeasurer = rememberTextMeasurer()
@@ -165,7 +190,7 @@ internal fun PlayerLyricsPanel(
                 KaraokeLyricsView(
                     lyricsList,
                     lyric.timed,
-                    currentPosition = { currentPosition() },
+                    currentPosition = { interpolatedPosition },
                     onLineClicked = {
                         onSeek(it.start.toLong())
                     },
@@ -227,6 +252,11 @@ internal fun PlayerLyricsPanel(
                     textColor = Color.White,
                     blendMode = BlendMode.SrcOver,
                     useBlurEffect = useLyricsBlur,
+                    breathingDotsDefaults = KaraokeBreathingDotsDefaults(size = 11.dp, margin = 8.dp),
+                    scrollAnimationSpec = androidx.compose.animation.core.tween(
+                        durationMillis = 907,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                    ),
                     showTranslation = showTranslation,
                     showPhonetic = showPronunciation,
                     normalLineTextStyle = typography.normal,
@@ -235,12 +265,13 @@ internal fun PlayerLyricsPanel(
                     accompanimentLineTextStyle = typography.accompaniment,
                     scrollChain =
                         LyricsScrollChain(
-                            stiffness = 220f,
-                            damping = 19f,
-                            coupling = 0.45f,
-                            distanceFalloff = 0.12f,
-                            minResponse = 0.6f,
+                            stiffness = 173.12947f,
+                            damping = 17.013569f,
+                            coupling = 0.30779904f,
+                            distanceFalloff = 0.05389939f,
+                            minResponse = 0.05f,
                         ),
+                    progressMode = 1,
                 )
         }
     }

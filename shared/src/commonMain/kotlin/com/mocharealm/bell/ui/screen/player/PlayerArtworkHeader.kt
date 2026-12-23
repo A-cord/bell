@@ -3,6 +3,12 @@ package com.mocharealm.bell.ui.screen.player
 
 import com.mocharealm.bell.ui.screen.player.composables.LocalMixVisual
 import com.mocharealm.bell.ui.screen.player.composables.MixIncomingCover
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +63,8 @@ internal fun PlayerArtworkHeader(
     coverSide: Dp,
     pausedCoverScale: Float,
     compact: Float,
+    artworkBreathingEnabled: Boolean,
+    artworkBreathingAmount: Float,
     titleX: Dp,
     titleY: Dp,
     metadataHeight: Dp,
@@ -71,6 +79,19 @@ internal fun PlayerArtworkHeader(
     selectPanel: (PlayerPanel) -> Unit,
     revealControls: () -> Unit,
 ) {
+    val breathing =
+        rememberInfiniteTransition(label = "artwork breathing")
+            .animateFloat(
+                initialValue = 1f,
+                targetValue = 1f + .04f * artworkBreathingAmount.coerceIn(0f, 1f),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 4_200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "artwork breathing scale",
+            ).value
+    val breathingScale =
+        if (artworkBreathingEnabled && !state.audio.paused) breathing else 1f
     val followsQueueScroll = panel == PlayerPanel.Queue && !tabletLandscape
     Box(
         Modifier.fillMaxSize().drawWithContent {
@@ -106,7 +127,7 @@ internal fun PlayerArtworkHeader(
                 Modifier.offset(x = coverX, y = coverTop)
                     .size(coverSide)
                     .graphicsLayer {
-                        val scale = 1f - (1f - pausedCoverScale) * (1f - compact)
+                        val scale = (1f - (1f - pausedCoverScale) * (1f - compact)) * breathingScale
                         scaleX = scale
                         scaleY = scale
                     }

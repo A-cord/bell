@@ -6,46 +6,66 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.mocharealm.bell.R
 import com.mocharealm.bell.domain.playback.PlaybackServiceController
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
 import com.mocharealm.bell.ui.composables.AndroidVolumeKeyHost
 import com.mocharealm.bell.ui.composables.BellAppLocale
-import com.mocharealm.bell.ui.composables.BellButton
-import com.mocharealm.bell.ui.composables.BellPage
 import com.mocharealm.bell.ui.composables.BellTheme
 import org.koin.core.context.GlobalContext
 
 class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
     override var playerVolumeKeyHandler: ((Int) -> Unit)? = null
     private val capturedVolumeKeys = mutableSetOf<Int>()
-    private var localNetworkGranted by mutableStateOf(false)
-    private val permissions =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            localNetworkGranted =
-                Build.VERSION.SDK_INT < 37 ||
-                    checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") ==
-                        PackageManager.PERMISSION_GRANTED
+    private var showDeviceMusic by mutableStateOf(false)
+    private var pendingServerConnect: (() -> Unit)? = null
+
+    private val audioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) showDeviceMusic = true
+            else Toast.makeText(this, "Audio permission is needed to browse device music", Toast.LENGTH_LONG).show()
         }
+
+    private val networkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val continuation = pendingServerConnect
+            pendingServerConnect = null
+            if (granted) requestNotificationPermissionThen(continuation)
+            else Toast.makeText(this, "Local network permission is needed to connect to a server", Toast.LENGTH_LONG).show()
+        }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            val continuation = pendingServerConnect
+            pendingServerConnect = null
+            continuation?.invoke()
+        }
+
+    private fun requestNotificationPermissionThen(continuation: (() -> Unit)?) {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingServerConnect = continuation
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            continuation?.invoke()
+        }
+    }
 
     override fun onStop() {
         capturedVolumeKeys.clear()
-        if (localNetworkGranted)
-            GlobalContext.getOrNull()?.get<PlaybackServiceController>()?.persistPlaybackNow()
+        GlobalContext.getOrNull()?.get<PlaybackServiceController>()?.persistPlaybackNow()
         super.onStop()
     }
 
@@ -79,19 +99,6 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         io.github.neoruaa.glasmio.glass.render.configureGlassDynamicRange(window, false)
-        localNetworkGranted =
-            Build.VERSION.SDK_INT < 37 ||
-                checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") ==
-                    PackageManager.PERMISSION_GRANTED
-        val requested = buildList {
-            if (!localNetworkGranted) add("android.permission.ACCESS_LOCAL_NETWORK")
-            if (
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED
-            )
-                add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (requested.isNotEmpty()) permissions.launch(requested.toTypedArray())
         setContent {
             val preferencesRepository = remember {
                 GlobalContext.get().get<ClientPreferencesRepository>()
@@ -103,30 +110,39 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
                     "light" -> false
                     else -> isSystemInDarkTheme()
                 }
-            if (localNetworkGranted) BellApp()
-            else
-                BellAppLocale(preferences["general.language"] ?: "system") {
+            val language = preferences["general.language"] ?: "system"
+
+            if (showDeviceMusic) {
+                BellAppLocale(language) {
                     BellTheme(darkTheme) {
-                        BellPage(getString(R.string.network_permission_title)) {
-                            item {
-                                Text(
-                                    getString(R.string.network_permission_description),
-                                    Modifier.padding(16.dp),
-                                )
-                            }
-                            item {
-                                BellButton(
-                                    getString(R.string.grant_network_permission),
-                                    {
-                                        permissions.launch(
-                                            arrayOf("android.permission.ACCESS_LOCAL_NETWORK")
-                                        )
-                                    },
-                                )
-                            }
-                        }
+                        DeviceMusicLibrary(onBack = { showDeviceMusic = false })
                     }
                 }
+            } else {
+                BellApp(
+                    onUseDeviceMusic = {
+                        if (checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            showDeviceMusic = true
+                        } else {
+                            audioPermission.launch(Manifest.permission.READ_MEDIA_AUDIO)
+                        }
+                    },
+                    onConnectServer = { continueToServer ->
+                        if (pendingServerConnect == null) {
+                            val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+                            if (
+                                Build.VERSION.SDK_INT < 37 ||
+                                    checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                requestNotificationPermissionThen(continueToServer)
+                            } else {
+                                pendingServerConnect = continueToServer
+                                networkPermission.launch(permission)
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }
