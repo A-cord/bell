@@ -337,6 +337,7 @@
     <string name="playlist_title">Título da playlist</string>
     <string name="choose_playlist_cover">Escolher capa da playlist</string>
     <string name="error_playlist_cover">Não foi possível abrir a foto selecionada</string>
+    <string name="local_music">Música local</string>
     <string name="server_type">Tipo de servidor</string>
     <string name="server_type_choose">Escolher</string>
     <string name="server_type_detecting">Detectando…</string>

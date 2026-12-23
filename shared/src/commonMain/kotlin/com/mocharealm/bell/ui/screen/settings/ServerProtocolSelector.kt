@@ -12,6 +12,7 @@ import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.server_type
 import com.mocharealm.bell.resources.server_type_choose
 import com.mocharealm.bell.resources.server_type_detecting
+import com.mocharealm.bell.resources.local_music
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
@@ -55,14 +56,22 @@ internal fun rememberServerProtocolSelection(
 }
 
 @Composable
-internal fun ServerProtocolSelector(selection: ServerProtocolSelection, enabled: Boolean) {
+internal fun ServerProtocolSelector(
+    selection: ServerProtocolSelection,
+    enabled: Boolean,
+    onLocalMusic: (() -> Unit)? = null,
+) {
     val selected = selection.selected
     val placeholder =
         stringResource(
             if (selection.detecting) Res.string.server_type_detecting
             else Res.string.server_type_choose
         )
-    val options = ServerProtocol.entries.associate { it.name to it.name }
+    val localMusicLabel = stringResource(Res.string.local_music)
+    val options = buildMap {
+        ServerProtocol.entries.forEach { put(it.name, it.name) }
+        if (onLocalMusic != null) put(localMusicLabel, localMusicLabel)
+    }
     SettingsListRow(
         title = stringResource(Res.string.server_type),
         detail = if (!enabled) selected?.name ?: placeholder else null,
@@ -71,8 +80,15 @@ internal fun ServerProtocolSelector(selection: ServerProtocolSelection, enabled:
         trailing =
             if (enabled) {
                 {
-                    SettingsPopupSelector(selected?.name ?: placeholder, options) {
-                        selection.manual = ServerProtocol.valueOf(it)
+                    SettingsPopupSelector(
+                        selected?.name ?: placeholder,
+                        options,
+                    ) { choice ->
+                        if (onLocalMusic != null && choice == localMusicLabel) {
+                            onLocalMusic.invoke()
+                        } else {
+                            selection.manual = ServerProtocol.valueOf(choice)
+                        }
                     }
                 }
             } else null,

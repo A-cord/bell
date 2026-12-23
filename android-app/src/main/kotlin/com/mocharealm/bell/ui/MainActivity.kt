@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
             if (showDeviceMusic) {
                 BellAppLocale(language) {
                     BellTheme(darkTheme) {
-                        DeviceMusicLibrary(onBack = { showDeviceMusic = false })
+                        DeviceMusicLibrary(onBack = { showDeviceMusic = false }, darkTheme = darkTheme)
                     }
                 }
             } else {

@@ -153,6 +153,7 @@
     <string name="search_music">Buscar música</string>
     <string name="search_placeholder">Artistas, canciones, álbumes y más</string>
     <string name="server_address">Dirección del servidor</string>
+    <string name="local_music">Música local</string>
     <string name="server_type">Tipo de servidor</string>
     <string name="server_type_choose">Elegir</string>
     <string name="server_type_detecting">Detectando…</string>

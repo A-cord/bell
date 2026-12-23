@@ -362,6 +362,7 @@
     <string name="pinned_items">固定项目</string>
     <string name="edit_sidebar">编辑</string>
     <string name="hide_sidebar">隐藏侧栏</string>
+    <string name="local_music">本地音乐</string>
     <string name="server_type">服务器类型</string>
     <string name="server_type_choose">选择</string>
     <string name="server_type_detecting">正在检测…</string>

@@ -322,7 +322,7 @@ internal enum class PlayerArtworkRole {
 }
 
 internal data class DecodedPlayerArtwork(
-    val session: Session,
+    val session: Session?,
     val itemId: String,
     val sessionRevision: Long,
     val offline: Boolean,

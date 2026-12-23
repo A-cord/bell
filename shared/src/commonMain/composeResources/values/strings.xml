@@ -158,6 +158,7 @@
     <string name="search_music">Search music</string>
     <string name="search_placeholder">Artists, songs, albums, and more</string>
     <string name="server_address">Server address</string>
+    <string name="local_music">Local music</string>
     <string name="server_type">Server type</string>
     <string name="server_type_choose">Choose</string>
     <string name="server_type_detecting">Detecting…</string>
@@ -404,7 +405,6 @@
     <string name="settings_artwork_breathing">Artwork breathing animation</string>
     <string name="settings_artwork_breathing_amount">Breathing intensity</string>
     <string name="settings_player_effects_help">Adjust the player ambience, music response, particle motion and cover animation independently. Audio response uses the player’s playback spectrum, not the microphone.</string>
-    <string name="login_device_music">Play music on this device</string>
     <string name="login_connect_server_optional">Connect to a Jellyfin / Emby / Plex server (optional)</string>
     <string name="login_choose_source">Choose a music source to get started. You can connect a server later.</string>
     <string name="device_music">Device music</string>

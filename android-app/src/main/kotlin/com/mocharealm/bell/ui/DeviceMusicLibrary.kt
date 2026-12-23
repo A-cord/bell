@@ -2,35 +2,11 @@
 package com.mocharealm.bell.ui
 
 import android.content.ContentUris
-import android.media.MediaPlayer
+import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,33 +14,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.mocharealm.bell.domain.model.LyricDocument
+import com.mocharealm.bell.domain.model.PlaybackSource
+import com.mocharealm.bell.domain.playback.AudioPlayer
 import com.mocharealm.bell.resources.Res
-import com.mocharealm.bell.resources.albums
-import com.mocharealm.bell.resources.artists
-import com.mocharealm.bell.resources.back
-import com.mocharealm.bell.resources.device_music
-import com.mocharealm.bell.resources.device_music_no_files
 import com.mocharealm.bell.resources.device_music_loading
-import com.mocharealm.bell.resources.device_music_subtitle
-import com.mocharealm.bell.resources.music_library
-import com.mocharealm.bell.resources.next_track
-import com.mocharealm.bell.resources.pause
-import com.mocharealm.bell.resources.play
-import com.mocharealm.bell.resources.previous_track
-import com.mocharealm.bell.resources.search_music
-import com.mocharealm.bell.resources.songs
-import org.jetbrains.compose.resources.stringResource
+import com.mocharealm.bell.resources.device_music_no_files
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
+import org.koin.core.context.GlobalContext
+import java.io.File
 
 private data class DeviceAudioTrack(
     val id: Long,
@@ -74,42 +41,45 @@ private data class DeviceAudioTrack(
     val durationMs: Long,
     val albumId: Long,
     val uri: Uri,
-)
+    val dataPath: String,
+    val displayName: String,
+    val sizeBytes: Long,
+    val dateAddedSeconds: Long,
+    val artworkUri: String? = null,
+) {
+    fun toBellTrack() =
+        BellDeviceMusicTrack(
+            id = id,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            albumId = albumId,
+            artworkUri = artworkUri,
+            dateAddedSeconds = dateAddedSeconds,
+        )
+}
 
-private enum class DeviceLibraryTab { Songs, Albums, Artists }
-
-/** MediaStore-backed local library. Server-backed Bell navigation remains untouched. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** MediaStore-backed local library shown inside the same Bell music interface as server libraries. */
 @Composable
-internal fun DeviceMusicLibrary(onBack: () -> Unit) {
+internal fun DeviceMusicLibrary(onBack: () -> Unit, darkTheme: Boolean) {
     val context = LocalContext.current
-    val textDeviceMusic = stringResource(Res.string.device_music)
-    val textDeviceMusicSubtitle = stringResource(Res.string.device_music_subtitle)
     val textNoDeviceMusic = stringResource(Res.string.device_music_no_files)
     val textLoading = stringResource(Res.string.device_music_loading)
-    val textMusicLibrary = stringResource(Res.string.music_library)
-    val textBack = stringResource(Res.string.back)
-    val textSearchMusic = stringResource(Res.string.search_music)
-    val textSongs = stringResource(Res.string.songs)
-    val textAlbums = stringResource(Res.string.albums)
-    val textArtists = stringResource(Res.string.artists)
-    val textPrevious = stringResource(Res.string.previous_track)
-    val textNext = stringResource(Res.string.next_track)
-    val textPlay = stringResource(Res.string.play)
-    val textPause = stringResource(Res.string.pause)
+    val engine = remember { GlobalContext.get().get<AudioPlayer>() }
+    val scope = rememberCoroutineScope()
+
     var tracks by remember { mutableStateOf<List<DeviceAudioTrack>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableStateOf(DeviceLibraryTab.Songs) }
-    var selectedAlbum by remember { mutableStateOf<String?>(null) }
-    var selectedArtist by remember { mutableStateOf<String?>(null) }
-    var search by remember { mutableStateOf("") }
     var activeQueue by remember { mutableStateOf<List<DeviceAudioTrack>>(emptyList()) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var playing by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var positionMs by remember { mutableIntStateOf(0) }
     var durationMs by remember { mutableIntStateOf(1) }
-    val player = remember { MediaPlayer() }
+    var playbackRevision by remember { mutableIntStateOf(0) }
+    var playbackJob by remember { mutableStateOf<Job?>(null) }
+    var currentLyrics by remember { mutableStateOf(LyricDocument()) }
 
     suspend fun loadTracks(): List<DeviceAudioTrack> = withContext(Dispatchers.IO) {
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -120,14 +90,18 @@ internal fun DeviceMusicLibrary(onBack: () -> Unit) {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_ADDED,
         )
         val result = mutableListOf<DeviceAudioTrack>()
         context.contentResolver.query(
             collection,
             projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
             null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
+            null,
+            "${MediaStore.Audio.Media.DATE_ADDED} DESC, ${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -135,20 +109,33 @@ internal fun DeviceMusicLibrary(onBack: () -> Unit) {
             val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val albumIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val pathColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+            val nameColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+            val sizeColumn = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val addedColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
+                val artist = cursor.getString(artistColumn)?.takeIf(String::isNotBlank) ?: "Unknown artist"
+                val album = cursor.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album"
+                val mediaAlbumId = cursor.getLong(albumIdColumn)
+                val trackUri = ContentUris.withAppendedId(collection, id)
+                val mediaDuration = cursor.getLong(durationColumn).coerceAtLeast(0L)
                 result += DeviceAudioTrack(
                     id = id,
                     title = cursor.getString(titleColumn)?.takeIf(String::isNotBlank) ?: "Unknown title",
-                    artist = cursor.getString(artistColumn)?.takeIf(String::isNotBlank) ?: "Unknown artist",
-                    album = cursor.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album",
-                    durationMs = cursor.getLong(durationColumn).coerceAtLeast(0L),
-                    albumId = cursor.getLong(albumIdColumn),
-                    uri = ContentUris.withAppendedId(collection, id),
+                    artist = artist,
+                    album = album,
+                    durationMs = mediaDuration.takeIf { it > 0L } ?: readDurationMs(context, trackUri),
+                    albumId = mediaAlbumId.takeIf { it > 0L } ?: unknownAlbumId(album, artist),
+                    uri = trackUri,
+                    dataPath = if (pathColumn >= 0) cursor.getString(pathColumn).orEmpty() else "",
+                    displayName = if (nameColumn >= 0) cursor.getString(nameColumn).orEmpty() else "",
+                    sizeBytes = if (sizeColumn >= 0) cursor.getLong(sizeColumn).coerceAtLeast(0L) else 0L,
+                    dateAddedSeconds = if (addedColumn >= 0) cursor.getLong(addedColumn).coerceAtLeast(0L) else 0L,
                 )
             }
         }
-        result
+        attachArtwork(context, result)
     }
 
     LaunchedEffect(Unit) {
@@ -157,204 +144,226 @@ internal fun DeviceMusicLibrary(onBack: () -> Unit) {
         loading = false
     }
 
-    fun playAt(index: Int, queue: List<DeviceAudioTrack> = activeQueue) {
+    fun playAt(index: Int, queue: List<DeviceAudioTrack> = activeQueue, startPositionMs: Long = 0L) {
         val target = queue.getOrNull(index) ?: return
+        playbackJob?.cancel()
         activeQueue = queue
         currentIndex = index
-        positionMs = 0
-        durationMs = target.durationMs.coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        positionMs = startPositionMs.coerceAtLeast(0L)
+            .coerceAtMost(target.durationMs.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()))
+            .toInt()
+        durationMs = target.durationMs.coerceAtLeast(1L)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        currentLyrics = LyricDocument()
         buffering = true
         playing = false
-        runCatching {
-            player.reset()
-            player.setDataSource(context, target.uri)
-            player.prepareAsync()
-        }.onFailure {
-            buffering = false
-            Toast.makeText(context, "Unable to play this audio file", Toast.LENGTH_SHORT).show()
+        playbackJob = scope.launch {
+            try {
+                val file = materializeAudioFile(context, target)
+                val lyrics = withContext(Dispatchers.IO) { readEmbeddedLyrics(file) }
+                engine.play(
+                    PlaybackSource(file.toURI().toString(), "device-media:${target.id}"),
+                    target.durationMs,
+                    positionMs.toLong(),
+                )
+                currentLyrics = lyrics
+                playbackRevision++
+                val snapshot = engine.snapshot()
+                positionMs = snapshot.positionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                durationMs = snapshot.durationMs.takeIf { it > 0L }
+                    ?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: durationMs
+                playing = !snapshot.paused
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                buffering = false
+                playing = false
+                Toast.makeText(
+                    context,
+                    "Unable to play this audio file: ${error.message?.take(90).orEmpty()}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            } finally {
+                buffering = false
+            }
         }
     }
 
-    val onTrackCompleted = rememberUpdatedState {
-        val nextIndex = currentIndex + 1
-        if (nextIndex < activeQueue.size) playAt(nextIndex)
-        else playing = false
+    LaunchedEffect(playbackRevision) {
+        if (playbackRevision == 0) return@LaunchedEffect
+        while (true) {
+            val snapshot = engine.snapshot()
+            if (!buffering) {
+                positionMs = snapshot.positionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (snapshot.durationMs > 0L)
+                    durationMs = snapshot.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                playing = !snapshot.paused && !snapshot.failed && !snapshot.ended
+                if (snapshot.failed) {
+                    Toast.makeText(context, "Playback failed for this file", Toast.LENGTH_SHORT).show()
+                    playing = false
+                    break
+                }
+                if (snapshot.ended) {
+                    val nextIndex = currentIndex + 1
+                    if (nextIndex in activeQueue.indices) playAt(nextIndex)
+                    else playing = false
+                    break
+                }
+            }
+            delay(220)
+        }
     }
 
-    DisposableEffect(player) {
-        player.setOnPreparedListener { mediaPlayer ->
-            buffering = false
-            durationMs = mediaPlayer.duration.coerceAtLeast(1)
-            mediaPlayer.start()
-            playing = true
-        }
-        player.setOnCompletionListener { onTrackCompleted.value() }
-        player.setOnErrorListener { _, _, _ ->
-            buffering = false
-            playing = false
-            Toast.makeText(context, "Playback failed for this file", Toast.LENGTH_SHORT).show()
-            true
-        }
+    DisposableEffect(engine) {
         onDispose {
-            runCatching { if (player.isPlaying) player.stop() }
-            player.release()
+            playbackJob?.cancel()
+            engine.stop()
         }
     }
 
-    LaunchedEffect(playing) {
-        while (playing) {
-            if (runCatching { player.isPlaying }.getOrDefault(false)) {
-                positionMs = runCatching { player.currentPosition }.getOrDefault(positionMs)
-            }
-            delay(250)
-        }
+    fun togglePlayback() {
+        if (buffering || currentIndex < 0) return
+        val shouldPause = playing
+        engine.pause(shouldPause)
+        playing = !shouldPause
     }
 
-    val current = activeQueue.getOrNull(currentIndex)
-    val filteredTracks = tracks.filter { track ->
-        (selectedAlbum == null || track.album == selectedAlbum) &&
-            (selectedArtist == null || track.artist == selectedArtist) &&
-            (search.isBlank() || track.title.contains(search, true) || track.artist.contains(search, true) || track.album.contains(search, true))
+    BellDeviceMusicUi(
+        tracks = tracks.map(DeviceAudioTrack::toBellTrack),
+        queue = activeQueue.map(DeviceAudioTrack::toBellTrack),
+        currentIndex = currentIndex,
+        isPlaying = playing,
+        isBuffering = buffering,
+        positionMs = positionMs.toLong(),
+        lyrics = currentLyrics,
+        darkTheme = darkTheme,
+        loading = loading,
+        emptyMessage = textNoDeviceMusic,
+        loadingMessage = textLoading,
+        loadArtwork = { item, _, _ -> item.imageTags["Primary"] },
+        loadArtworkPixels = { url ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(Uri.parse(url))?.use { it.readBytes() }
+                        ?: ByteArray(0)
+                }.getOrDefault(ByteArray(0))
+            }
+        },
+        onPlay = { selected, index, startPosition ->
+            val orderedQueue = selected.mapNotNull { requested ->
+                tracks.firstOrNull { it.id == requested.id }
+            }
+            if (orderedQueue.isNotEmpty())
+                playAt(index.coerceIn(orderedQueue.indices), orderedQueue, startPosition)
+        },
+        onToggle = ::togglePlayback,
+        onSeek = { seekMs ->
+            val bounded = seekMs.coerceAtLeast(0L).coerceAtMost(durationMs.toLong())
+            positionMs = bounded.toInt()
+            scope.launch { runCatching { engine.seekTo(bounded) } }
+        },
+        onPrevious = {
+            if (currentIndex > 0) playAt(currentIndex - 1)
+            else if (currentIndex >= 0) playAt(0)
+        },
+        onNext = {
+            if (currentIndex in 0 until activeQueue.lastIndex) playAt(currentIndex + 1)
+        },
+        onBack = onBack,
+    )
+}
+
+
+private fun readDurationMs(context: Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+    } catch (_: Exception) {
+        0L
+    } finally {
+        retriever.release()
+    }
+}
+
+private fun unknownAlbumId(album: String, artist: String): Long {
+    val hash = (album.trim().lowercase() + "\u0000" + artist.trim().lowercase()).hashCode().toLong()
+    return -(kotlin.math.abs(hash) + 1L)
+}
+
+private suspend fun materializeAudioFile(context: Context, track: DeviceAudioTrack): File =
+    withContext(Dispatchers.IO) {
+        val direct = track.dataPath.takeIf(String::isNotBlank)?.let(::File)
+        if (direct != null && direct.isFile && direct.canRead()) return@withContext direct
+
+        val extension = track.displayName.substringAfterLast('.', "audio")
+            .lowercase().filter { it.isLetterOrDigit() }.take(10).ifBlank { "audio" }
+        val directory = File(context.cacheDir, "local-music-cache").apply { mkdirs() }
+        val cached = File(directory, "${track.id}.$extension")
+        if (!cached.isFile || (track.sizeBytes > 0L && cached.length() != track.sizeBytes)) {
+            val temporary = File(directory, "${track.id}.$extension.part")
+            context.contentResolver.openInputStream(track.uri)?.use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+            } ?: error("Android could not open the selected music file")
+            if (track.sizeBytes > 0L && temporary.length() != track.sizeBytes) {
+                temporary.delete()
+                error("The selected music file could not be read completely")
+            }
+            if (cached.exists()) cached.delete()
+            check(temporary.renameTo(cached)) { "Unable to cache the selected music file" }
+        }
+        check(cached.isFile && cached.length() > 0L) { "The selected music file is empty" }
+        cached
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text(if (selectedAlbum != null) selectedAlbum!! else if (selectedArtist != null) selectedArtist!! else textDeviceMusic)
-                    Text(textDeviceMusicSubtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            navigationIcon = {
-                TextButton(
-                    onClick = {
-                        if (selectedAlbum != null || selectedArtist != null) {
-                            selectedAlbum = null
-                            selectedArtist = null
-                        } else onBack()
-                    }
-                ) { Text(if (selectedAlbum != null || selectedArtist != null) "‹ $textMusicLibrary" else "‹ $textBack") }
-            },
-        )
-        if (selectedAlbum == null && selectedArtist == null) {
-            TabRow(selectedTabIndex = selectedTab.ordinal) {
-                DeviceLibraryTab.entries.forEach { tab ->
-                    Tab(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        text = {
-                            Text(
-                                when (tab) {
-                                    DeviceLibraryTab.Songs -> textSongs
-                                    DeviceLibraryTab.Albums -> textAlbums
-                                    DeviceLibraryTab.Artists -> textArtists
-                                }
-                            )
-                        },
-                    )
-                }
-            }
+private fun attachArtwork(context: Context, tracks: List<DeviceAudioTrack>): List<DeviceAudioTrack> {
+    if (tracks.isEmpty()) return tracks
+    val cache = File(context.cacheDir, "local-music-artwork").apply { mkdirs() }
+    val artByAlbum = mutableMapOf<Long, String?>()
+    tracks.groupBy { it.albumId }.forEach { (albumId, albumTracks) ->
+        val providerUri = if (albumId > 0L) {
+            Uri.parse("content://media/external/audio/albumart/$albumId")
+        } else {
+            Uri.withAppendedPath(albumTracks.first().uri, "albumart")
         }
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            label = { Text(textSearchMusic) },
-            singleLine = true,
-        )
-        when {
-            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            tracks.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(textNoDeviceMusic, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            selectedAlbum == null && selectedArtist == null && selectedTab == DeviceLibraryTab.Albums -> {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    items(tracks.distinctBy { it.album to it.albumId }.filter { it.album.contains(search, true) }) { album ->
-                        Column(
-                            Modifier.fillMaxWidth().clickable {
-                                selectedAlbum = album.album
-                                selectedArtist = null
-                                selectedTab = DeviceLibraryTab.Songs
-                            }.padding(horizontal = 20.dp, vertical = 14.dp)
-                        ) {
-                            Text(album.album, fontWeight = FontWeight.SemiBold)
-                            Text("${album.artist} · ${tracks.count { it.albumId == album.albumId }} tracks", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
-            selectedAlbum == null && selectedArtist == null && selectedTab == DeviceLibraryTab.Artists -> {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    items(tracks.distinctBy { it.artist }.filter { it.artist.contains(search, true) }) { artist ->
-                        Column(
-                            Modifier.fillMaxWidth().clickable {
-                                selectedArtist = artist.artist
-                                selectedAlbum = null
-                                selectedTab = DeviceLibraryTab.Songs
-                            }.padding(horizontal = 20.dp, vertical = 14.dp)
-                        ) {
-                            Text(artist.artist, fontWeight = FontWeight.SemiBold)
-                            Text("${tracks.count { it.artist == artist.artist }} tracks", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
-            else -> {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    items(filteredTracks, key = { it.id }) { track ->
-                        Column(
-                            Modifier.fillMaxWidth().clickable {
-                                playAt(filteredTracks.indexOf(track), filteredTracks)
-                            }.padding(horizontal = 20.dp, vertical = 12.dp)
-                        ) {
-                            Text(track.title, fontWeight = FontWeight.Medium, maxLines = 1)
-                            Text("${track.artist} · ${track.album}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
-                        }
-                    }
-                }
-            }
+        val providerHasArt = runCatching {
+            context.contentResolver.openAssetFileDescriptor(providerUri, "r")?.use { true } ?: false
+        }.getOrDefault(false)
+        if (providerHasArt) {
+            artByAlbum[albumId] = providerUri.toString()
+            return@forEach
         }
 
-        if (current != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                tonalElevation = 4.dp,
-            ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(current.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(current.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
-                    Slider(
-                        value = positionMs.coerceIn(0, durationMs).toFloat(),
-                        onValueChange = { positionMs = it.toInt() },
-                        onValueChangeFinished = { runCatching { player.seekTo(positionMs) } },
-                        valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        TextButton(onClick = { if (currentIndex > 0) playAt(currentIndex - 1) }) { Text(textPrevious) }
-                        Spacer(Modifier.size(8.dp))
-                        Button(
-                            onClick = {
-                                when {
-                                    buffering -> Unit
-                                    playing -> {
-                                        runCatching { player.pause() }
-                                        playing = false
-                                    }
-                                    runCatching { player.isPlaying }.getOrDefault(false) -> Unit
-                                    else -> runCatching { player.start(); playing = true }
-                                }
-                            },
-                            enabled = !buffering,
-                        ) { Text(when { buffering -> textLoading; playing -> textPause; else -> textPlay }) }
-                        Spacer(Modifier.size(8.dp))
-                        TextButton(onClick = { if (currentIndex < activeQueue.lastIndex) playAt(currentIndex + 1) }) { Text(textNext) }
-                    }
-                }
-            }
+        val folderCover = albumTracks.asSequence().mapNotNull { track ->
+            track.dataPath.takeIf(String::isNotBlank)?.let { File(it).parentFile }
+        }.distinct().flatMap { directory ->
+            sequenceOf("cover.jpg", "folder.jpg", "front.jpg", "album.jpg", "cover.png", "folder.png")
+                .map { File(directory, it) }
+        }.firstOrNull { it.isFile && it.length() > 0L }?.toURI()?.toString()
+        if (folderCover != null) {
+            artByAlbum[albumId] = folderCover
+            return@forEach
         }
+
+        // One track may have no cover even when another track on the same album does.
+        val extracted = albumTracks.firstNotNullOfOrNull { track ->
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                val bytes = try {
+                    retriever.setDataSource(context, track.uri)
+                    retriever.embeddedPicture
+                } finally {
+                    retriever.release()
+                }
+                bytes?.let {
+                    val file = File(cache, "${albumId.takeIf { it > 0L } ?: track.id}.jpg")
+                    if (!file.isFile || file.length() != it.size.toLong()) file.writeBytes(it)
+                    Uri.fromFile(file).toString()
+                }
+            }.getOrNull()
+        }
+        artByAlbum[albumId] = extracted
     }
+    return tracks.map { it.copy(artworkUri = artByAlbum[it.albumId]) }
 }

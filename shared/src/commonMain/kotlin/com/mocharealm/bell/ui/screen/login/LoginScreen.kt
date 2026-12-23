@@ -24,9 +24,7 @@ import com.mocharealm.bell.resources.app_name
 import com.mocharealm.bell.resources.cancel
 import com.mocharealm.bell.resources.connect_library
 import com.mocharealm.bell.resources.connecting
-import com.mocharealm.bell.resources.login_choose_source
 import com.mocharealm.bell.resources.login_connect_server_optional
-import com.mocharealm.bell.resources.login_device_music
 import com.mocharealm.bell.resources.login_subtitle
 import com.mocharealm.bell.resources.password
 import com.mocharealm.bell.resources.server_address
@@ -55,9 +53,7 @@ internal fun LoginScreen(
     val textConnectLibrary = stringResource(Res.string.connect_library)
     val textConnecting = stringResource(Res.string.connecting)
     val textLoginSubtitle = stringResource(Res.string.login_subtitle)
-    val textDeviceMusic = stringResource(Res.string.login_device_music)
     val textConnectServer = stringResource(Res.string.login_connect_server_optional)
-    val textChooseSource = stringResource(Res.string.login_choose_source)
     val textPassword = stringResource(Res.string.password)
     val textServerAddress = stringResource(Res.string.server_address)
     val textUsername = stringResource(Res.string.username)
@@ -88,16 +84,6 @@ internal fun LoginScreen(
         ) {
             item { MusicText(textAppName, 34, weight = FontWeight.Bold) }
             item { MusicText(textLoginSubtitle, 20, color = Color(0xFF737373)) }
-            if (onUseDeviceMusic != null) {
-                item { MusicText(textChooseSource, 15, color = Color(0xFF737373)) }
-                item {
-                    BellButton(
-                        textDeviceMusic,
-                        onUseDeviceMusic,
-                        Modifier.fillMaxWidth(),
-                    )
-                }
-            }
             item {
                 BellButton(
                     textConnectServer,
@@ -119,7 +105,11 @@ internal fun LoginScreen(
                             },
                             textServerAddress,
                         )
-                        ServerProtocolSelector(protocol, !observedState.loading)
+                        ServerProtocolSelector(
+                            protocol,
+                            !observedState.loading,
+                            onLocalMusic = onUseDeviceMusic,
+                        )
                         if (!isPlex) {
                             BellField(
                                 user,

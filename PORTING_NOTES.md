@@ -6,10 +6,11 @@
 
 ### Startup source selection and device music
 
-- `shared/src/commonMain/kotlin/com/mocharealm/bell/ui/screen/login/LoginScreen.kt` now presents **Play music on this device** first and keeps server connection as an optional, expandable choice. The existing server form and login flow are retained.
-- `android-app/src/main/kotlin/com/mocharealm/bell/ui/MainActivity.kt` requests `READ_MEDIA_AUDIO` only after the device-music choice. It requests Android's local-network permission only after the server option is selected (on Android versions that require it). Notification permission is an optional follow-on for server playback, not a startup gate; declining it does not block server connection.
-- `android-app/src/main/kotlin/com/mocharealm/bell/ui/DeviceMusicLibrary.kt` reads the device audio library through MediaStore and provides Songs / Albums / Artists browsing, search, a simple playback queue, seek, and transport controls.
-- The device library is intentionally an Android-only screen; it does not replace Bell's existing Jellyfin / Emby / Plex session, player, navigation, or server APIs.
+- `shared/src/commonMain/kotlin/com/mocharealm/bell/ui/screen/login/LoginScreen.kt` removes the standalone **Play music on this device** button. **Local music** is now an option in the Server type selector when the Android host provides the local-library callback; server protocols and API/session models remain unchanged.
+- `android-app/src/main/kotlin/com/mocharealm/bell/ui/MainActivity.kt` requests `READ_MEDIA_AUDIO` only after **Local music** is selected. It requests Android's local-network permission only after a server connection is selected (on Android versions that require it).
+- `android-app/src/main/kotlin/com/mocharealm/bell/ui/DeviceMusicLibrary.kt` reads the device audio library through MediaStore, loads MediaStore album art with folder/embedded-image fallbacks, and routes local files through Bell's registered `AudioPlayer` rather than Android `MediaPlayer`.
+- `android-app/src/main/kotlin/com/mocharealm/bell/ui/LocalAudioLyrics.kt` reads adjacent `.lrc` files and common embedded ID3 USLT, FLAC Vorbis-comment, and MP4 `©lyr` lyric tags. Timestamped lyrics are mapped to Bell's lyric timing units.
+- `shared/src/androidMain/kotlin/com/mocharealm/bell/ui/DeviceMusicUi.android.kt` presents local tracks inside Bell's music navigation, artwork cards, mini-player and expanded player UI. Local artwork is also preloaded for the shared mini/expanded-player artwork transition.
 
 ### Accord lyrics animation
 
@@ -34,9 +35,10 @@
 
 ## Known scope limits
 
-- Device playback currently lives in the Android device-library screen and uses an in-screen `MediaPlayer`. Leaving that screen releases the player. It is not yet connected to Bell's server-player state, media notification, background playback service, synced-lyrics path, or the server queue.
-- Jellyfin / Emby / Plex behavior is otherwise retained. The new server option only changes when the login form and local-network permission are requested.
-- The Gradle build must be run in an environment with the Gradle 9.9.2 wrapper distribution, Android SDK / NDK, and Bell's existing Git submodules available.
+- Local playback is routed through Bell's registered `AudioPlayer`, including its native file-path decoding path. ALAC decoding depends on the FFmpeg/native audio submodule and must be confirmed with an actual device build and ALAC test file; the supplied ZIP does not include that submodule.
+- Local lyrics are read from sidecar LRC files or supported embedded tag containers. Other vendor-specific lyric formats are not guaranteed.
+- Local media browsing is Android-only. Jellyfin / Emby / Plex protocol selection, login, and remote-library APIs remain separate and unchanged.
+- The Gradle build must be run in an environment with the Gradle 9.9.2 wrapper distribution, Android SDK / NDK, and Bell's existing Git submodules available. The supplied project archive contains the Git submodule pointers but not the four submodule working trees; run `git submodule update --init --recursive` from the repository root before building.
 
 ## Third-party licensing and publishing
 
