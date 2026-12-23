@@ -125,18 +125,6 @@ kotlin {
             implementation(libs.coil.network.ktor3)
             api(project(":accord-lyrics-core"))
             api(project(":accord-lyrics-ui"))
-            add("implementation", libs.lyrics.phonetics.runtime.get()) {
-                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
-            }
-            add("implementation", libs.lyrics.phonetics.data.mandarin.get()) {
-                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
-            }
-            add("implementation", libs.lyrics.phonetics.data.cantonese.get()) {
-                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
-            }
-            add("implementation", libs.lyrics.phonetics.data.japanese.get()) {
-                exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
-            }
         }
         androidMain {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
@@ -166,6 +154,22 @@ kotlin {
             implementation(libs.ktor.client.mock)
             implementation(libs.coroutines.test)
         }
+    }
+}
+
+// Add phonetics artifacts to commonMain and exclude their published lyrics-core transitives.
+dependencies {
+    add("commonMainImplementation", libs.lyrics.phonetics.runtime.get()) {
+        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+    }
+    add("commonMainImplementation", libs.lyrics.phonetics.data.mandarin.get()) {
+        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+    }
+    add("commonMainImplementation", libs.lyrics.phonetics.data.cantonese.get()) {
+        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
+    }
+    add("commonMainImplementation", libs.lyrics.phonetics.data.japanese.get()) {
+        exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
     }
 }
 
