@@ -26,7 +26,7 @@ subprojects {
                         abiFilters +=
                             providers
                                 .gradleProperty("bell.abis")
-                                .orElse("arm64-v8a,armeabi-v7a,x86_64")
+                                .orElse("arm64-v8a")
                                 .get()
                                 .split(",")
                     }

@@ -48,6 +48,7 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -580,8 +581,21 @@ internal actual fun MusicNavigationHost(
                 }
                 if (!topTabs) {
                     val dark = activeHeader.dark
+                    val navigationColors =
+                        defaultGlassColors(dark, MusicAccent).let { colors ->
+                            if (dark) {
+                                colors.copy(
+                                    groupedBackground =
+                                        Color.Black.copy(alpha = 0.10f)
+                                            .compositeOver(colors.groupedBackground),
+                                    elevatedBackground =
+                                        Color.Black.copy(alpha = 0.10f)
+                                            .compositeOver(colors.elevatedBackground),
+                                )
+                            } else colors
+                        }
                     CompositionLocalProvider(
-                        LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
+                        LocalGlassColors provides navigationColors,
                         LocalMusicDark provides dark,
                     ) {
                         GlasmioBackdropProvider(sharedBackdrop) {

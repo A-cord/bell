@@ -3,10 +3,14 @@ package com.mocharealm.bell.data.network
 
 import android.content.ContentUris
 import android.content.Context
+import android.database.ContentObserver
 import android.database.Cursor
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.provider.MediaStore
 import com.mocharealm.bell.data.platform.DeviceAudioPermissionBroker
+import com.mocharealm.bell.data.network.plex.parsePlexLyrics
 import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.AccountDevice
 import com.mocharealm.bell.domain.model.CreditDocument
@@ -35,6 +39,25 @@ class AndroidDeviceMusicApi(
     private val server: ServerApi,
 ) : ServerApi by server {
     private val resolver = context.contentResolver
+    private val deviceTracksLock = Any()
+    @Volatile private var cachedDeviceTracks: List<DeviceTrack>? = null
+    private val deviceLyricsCache =
+        java.util.concurrent.ConcurrentHashMap<Long, LyricDocument>()
+    private val deviceMusicObserver =
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                cachedDeviceTracks = null
+                deviceLyricsCache.clear()
+            }
+        }
+
+    init {
+        resolver.registerContentObserver(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            true,
+            deviceMusicObserver,
+        )
+    }
 
     override suspend fun login(
         server: String,
@@ -206,7 +229,41 @@ class AndroidDeviceMusicApi(
         } else server.search(session, term, favorites)
 
     override suspend fun lyrics(session: Session, id: String): LyricDocument =
-        if (session.isDeviceLibrary()) LyricDocument() else server.lyrics(session, id)
+        if (session.isDeviceLibrary()) deviceLyrics(id) else server.lyrics(session, id)
+
+    private suspend fun deviceLyrics(id: String): LyricDocument = withContext(Dispatchers.IO) {
+        val mediaId = id.removePrefix(SONG_PREFIX).toLongOrNull()
+            ?: return@withContext LyricDocument()
+        deviceLyricsCache[mediaId]?.let { return@withContext it }
+        val track = deviceTracks().firstOrNull { it.id == mediaId }
+            ?: return@withContext LyricDocument()
+
+        val sidecarLyrics = track.dataPath
+            ?.takeIf(String::isNotBlank)
+            ?.let { path ->
+                runCatching {
+                    val audioFile = java.io.File(path)
+                    val parent = audioFile.parentFile ?: return@runCatching null
+                    val lrc =
+                        java.io.File(parent, audioFile.nameWithoutExtension + ".lrc")
+                    if (lrc.isFile && lrc.canRead() && lrc.length() in 1L..MAX_LYRICS_BYTES)
+                        lrc.readText(Charsets.UTF_8)
+                    else null
+                }.getOrNull()
+            }
+
+        val embeddedLyrics = if (sidecarLyrics.isNullOrBlank()) {
+            readEmbeddedAudioLyrics(
+                context,
+                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaId),
+            )
+        } else null
+        val raw = sidecarLyrics?.takeIf(String::isNotBlank) ?: embeddedLyrics
+        val document =
+            if (raw.isNullOrBlank()) LyricDocument()
+            else LyricDocument(tracks = listOf(parsePlexLyrics(raw, null)))
+        deviceLyricsCache.putIfAbsent(mediaId, document) ?: document
+    }
 
     override suspend fun playlistTracks(session: Session, id: String): List<Item> =
         if (session.isDeviceLibrary()) emptyList() else server.playlistTracks(session, id)
@@ -321,6 +378,12 @@ class AndroidDeviceMusicApi(
         if (session.isDeviceLibrary()) emptyList() else server.playbackDevices(session)
 
     private suspend fun deviceTracks(): List<DeviceTrack> = withContext(Dispatchers.IO) {
+        cachedDeviceTracks ?: synchronized(deviceTracksLock) {
+            cachedDeviceTracks ?: queryDeviceTracks().also { cachedDeviceTracks = it }
+        }
+    }
+
+    private fun queryDeviceTracks(): List<DeviceTrack> {
         val projection =
             arrayOf(
                 MediaStore.Audio.Media._ID,
@@ -335,6 +398,7 @@ class AndroidDeviceMusicApi(
                 MediaStore.Audio.Media.YEAR,
                 MediaStore.Audio.Media.MIME_TYPE,
                 MediaStore.Audio.Media.DATE_ADDED,
+                MediaStore.MediaColumns.DATA,
             )
         val cursor =
             resolver.query(
@@ -343,8 +407,8 @@ class AndroidDeviceMusicApi(
                 "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 0",
                 null,
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
-            ) ?: return@withContext emptyList()
-        cursor.use { result ->
+            ) ?: return emptyList()
+        return cursor.use { result ->
             buildList {
                 while (result.moveToNext()) {
                     val id = result.long(MediaStore.Audio.Media._ID)
@@ -371,9 +435,11 @@ class AndroidDeviceMusicApi(
                             albumArtist = albumArtist,
                             durationMs = duration,
                             trackNumber = result.long(MediaStore.Audio.Media.TRACK).toInt(),
-                            year = result.long(MediaStore.Audio.Media.YEAR).toInt().takeIf { it > 0 },
+                            year =
+                                result.long(MediaStore.Audio.Media.YEAR).toInt().takeIf { it > 0 },
                             mimeType = result.string(MediaStore.Audio.Media.MIME_TYPE),
                             dateAdded = dateAdded,
+                            dataPath = result.string(MediaStore.MediaColumns.DATA),
                         )
                     )
                 }
@@ -383,7 +449,9 @@ class AndroidDeviceMusicApi(
 
     private fun albums(tracks: List<DeviceTrack>): List<Item> =
         tracks
-            .groupBy { track -> if (track.albumId > 0) "id:${track.albumId}" else "name:${track.album}" }
+            .groupBy { track ->
+                if (track.albumId > 0) "id:${track.albumId}" else "name:${track.album}"
+            }
             .values
             .map { group ->
                 val first = group.first()
@@ -447,6 +515,7 @@ class AndroidDeviceMusicApi(
         val year: Int?,
         val mimeType: String?,
         val dateAdded: Long,
+        val dataPath: String?,
     ) {
         val artistKey: String
             get() =
@@ -489,6 +558,7 @@ class AndroidDeviceMusicApi(
         const val SONG_PREFIX = "device-song:"
         const val ALBUM_PREFIX = "device-album:"
         const val ARTIST_PREFIX = "device-artist:"
+        const val MAX_LYRICS_BYTES = 1024L * 1024L
     }
 }
 

@@ -12,15 +12,16 @@ internal actual fun beginBellUiTrace(label: String) = Trace.beginSection(label)
 
 internal actual fun endBellUiTrace() = Trace.endSection()
 
-internal actual fun Modifier.bellUiTrace(label: String): Modifier =
-    layout { measurable, constraints ->
-            traceBellUi({ "Bell.$label.layout" }) {
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            }
+internal actual fun Modifier.bellUiTrace(label: String): Modifier {
+    if (!isBellUiTraceEnabled()) return this
+    return layout { measurable, constraints ->
+        traceBellUi({ "Bell.$label.layout" }) {
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }
-        .drawWithContent {
-            traceBellUi({ "Bell.$label.draw ${size.width.toInt()}x${size.height.toInt()}" }) {
-                drawContent()
-            }
+    }.drawWithContent {
+        traceBellUi({ "Bell.$label.draw ${size.width.toInt()}x${size.height.toInt()}" }) {
+            drawContent()
         }
+    }
+}
