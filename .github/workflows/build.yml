@@ -106,11 +106,40 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: >-
-          bash ./gradlew --no-daemon --max-workers=2
-          -Pandroidx.constraints=false -Pandroidx.enabled.kmp.target.platforms=-native
-          :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease
-          :android-app:writeBellVersionMetadata
+        shell: bash
+        run: |
+          max_attempts=4
+          attempt=1
+          while (( attempt <= max_attempts )); do
+            log_file="$RUNNER_TEMP/gradle-package-${attempt}.log"
+            set +e
+            bash ./gradlew --no-daemon --max-workers=2 \
+              -Pandroidx.constraints=false -Pandroidx.enabled.kmp.target.platforms=-native \
+              :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease \
+              :android-app:writeBellVersionMetadata 2>&1 | tee "$log_file"
+            status=${PIPESTATUS[0]}
+            set -e
+
+            if (( status == 0 )); then
+              exit 0
+            fi
+
+            # Maven Central can temporarily rate-limit GitHub-hosted runners.
+            # Retry only that transient failure; surface all other build errors immediately.
+            if ! grep -Eqi 'status code 429|HTTP 429|Too Many Requests' "$log_file"; then
+              exit "$status"
+            fi
+
+            if (( attempt == max_attempts )); then
+              echo "Maven Central still returned HTTP 429 after ${max_attempts} attempts." >&2
+              exit "$status"
+            fi
+
+            delay=$((attempt * 30))
+            echo "Maven Central rate-limited dependency resolution; retrying in ${delay}s (attempt $((attempt + 1))/${max_attempts})." >&2
+            sleep "$delay"
+            ((attempt += 1))
+          done
       - name: Verify generated version metadata
         shell: bash
         run: |
