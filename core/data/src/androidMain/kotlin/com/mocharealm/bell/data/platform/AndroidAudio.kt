@@ -161,7 +161,7 @@ class AndroidAudio(
                     input,
                     true,
                     positionMs,
-                    null,
+                    0L,
                     duration,
                     paused,
                 )
