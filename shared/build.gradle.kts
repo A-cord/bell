@@ -125,16 +125,16 @@ kotlin {
             implementation(libs.coil.network.ktor3)
             api(project(":accord-lyrics-core"))
             api(project(":accord-lyrics-ui"))
-            implementation(libs.lyrics.phonetics.runtime) {
+            add("implementation", libs.lyrics.phonetics.runtime.get()) {
                 exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
             }
-            implementation(libs.lyrics.phonetics.data.mandarin) {
+            add("implementation", libs.lyrics.phonetics.data.mandarin.get()) {
                 exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
             }
-            implementation(libs.lyrics.phonetics.data.cantonese) {
+            add("implementation", libs.lyrics.phonetics.data.cantonese.get()) {
                 exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
             }
-            implementation(libs.lyrics.phonetics.data.japanese) {
+            add("implementation", libs.lyrics.phonetics.data.japanese.get()) {
                 exclude(group = "com.mocharealm.accompanist", module = "lyrics-core")
             }
         }
