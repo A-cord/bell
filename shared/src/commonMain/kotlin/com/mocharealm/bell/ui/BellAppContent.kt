@@ -253,11 +253,11 @@ internal fun BellAppContent(
             clientPreferences[RecentlyAddedLayoutPreference] != "list",
             onRecentlyAddedLayoutChanged,
         )
+    // LibraryCollection.menu() reads localized Compose resources, so build it
+    // directly in the composable scope rather than inside remember's calculation.
     val collectionMenus =
-        remember(collections, recentlyAddedMenu) {
-            collections.mapValues { (_, collection) -> collection.menu() } +
-                (Routes.Recent to recentlyAddedMenu)
-        }
+        collections.mapValues { (_, collection) -> collection.menu() } +
+            (Routes.Recent to recentlyAddedMenu)
     val navigator = remember { NavigationViewModel(initialRoute) }
     val scope = rememberCoroutineScope()
     val navigation by navigator.state.collectAsState()
