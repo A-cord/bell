@@ -58,15 +58,38 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
      * request. The system may still apply its own battery, thermal, or user-setting policy.
      */
     private fun requestHighestSupportedRefreshRate() {
-        val targetRefreshRate =
-            display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: return
-        if (targetRefreshRate <= 0f) return
+        val currentDisplay = display ?: return
+        val supportedModes = currentDisplay.supportedModes
+        if (supportedModes.isEmpty()) return
+
+        // Prefer the fastest mode at the currently active resolution. Some devices expose
+        // a faster mode only at a lower resolution; silently switching resolution is not
+        // a good trade-off for scrolling smoothness. Fall back to the fastest mode only
+        // when the current resolution has no usable match.
+        val currentMode = currentDisplay.mode
+        val sameResolutionModes =
+            supportedModes.filter {
+                it.physicalWidth == currentMode.physicalWidth &&
+                    it.physicalHeight == currentMode.physicalHeight
+            }
+        val targetMode =
+            (sameResolutionModes.ifEmpty { supportedModes })
+                .maxWithOrNull(
+                    compareBy<android.view.Display.Mode> { it.refreshRate }
+                        .thenBy { it.modeId }
+                ) ?: return
+        if (targetMode.refreshRate <= 0f) return
 
         val attributes = window.attributes
-        if (kotlin.math.abs(attributes.preferredRefreshRate - targetRefreshRate) < 0.01f)
-            return
+        val refreshRateChanged =
+            kotlin.math.abs(attributes.preferredRefreshRate - targetMode.refreshRate) >= 0.01f
+        val modeChanged = attributes.preferredDisplayModeId != targetMode.modeId
+        if (!refreshRateChanged && !modeChanged) return
 
-        attributes.preferredRefreshRate = targetRefreshRate
+        // Set both hints: preferredRefreshRate expresses the desired cadence, while
+        // preferredDisplayModeId selects the concrete supported mode when Android allows it.
+        attributes.preferredRefreshRate = targetMode.refreshRate
+        attributes.preferredDisplayModeId = targetMode.modeId
         window.attributes = attributes
     }
 

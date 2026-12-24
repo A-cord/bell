@@ -90,7 +90,21 @@ data class MusicArtworkState(
     val albums: List<Item> = emptyList(),
     val mediaRevision: Int = 0,
     val sessionRevision: Long = 0,
-)
+) {
+    // Artwork is composed for every visible row. Resolve synthetic album/mix artwork through
+    // indexes built once per immutable artwork snapshot instead of scanning the full library
+    // separately for every tile on every recomposition.
+    internal val firstSongByAlbumName: Map<String, Item> by lazy(LazyThreadSafetyMode.NONE) {
+        songs.filter { it.album != null }.groupBy { it.album!! }
+            .mapValues { (_, matches) -> matches.first() }
+    }
+    internal val albumById: Map<String, Item> by lazy(LazyThreadSafetyMode.NONE) {
+        albums.groupBy { it.id }.mapValues { (_, matches) -> matches.first() }
+    }
+    internal val mixBySeedId: Map<String, MusicMix> by lazy(LazyThreadSafetyMode.NONE) {
+        mixes.groupBy { it.seed.id }.mapValues { (_, matches) -> matches.first() }
+    }
+}
 
 internal data class MeshArtworkKey(
     val session: Session?,
@@ -175,23 +189,15 @@ internal fun MusicArtwork(
     val artItem =
         when {
             item?.id?.startsWith("jellify-album:") == true ->
-                remember(item, artworkState.songs) {
-                    artworkState.songs.firstOrNull { it.album == item.name }
-                }
+                artworkState.firstSongByAlbumName[item.name]
             item?.id?.startsWith("jellify-mix:") == true ->
-                remember(item, artworkState.mixes) {
-                    artworkState.mixes
-                        .firstOrNull { it.seed.id == item.id.removePrefix("jellify-mix:") }
-                        ?.seed
-                }
+                artworkState.mixBySeedId[item.id.removePrefix("jellify-mix:")]?.seed
             else -> item
         }
     val ratioHint =
         artItem?.primaryImageAspectRatio
             ?: artItem?.albumId?.let { albumId ->
-                remember(albumId, artworkState.albums) {
-                    artworkState.albums.firstOrNull { it.id == albumId }?.primaryImageAspectRatio
-                }
+                artworkState.albumById[albumId]?.primaryImageAspectRatio
             }
     val artist = artItem?.type == "MusicArtist"
     val initialRatio = ratioHint?.takeIf { it.isFinite() && it > 0f }
@@ -490,15 +496,9 @@ internal fun rememberMusicArtworkColor(
     val artItem =
         when {
             item.id.startsWith("jellify-album:") ->
-                remember(item, artworkState.songs) {
-                    artworkState.songs.firstOrNull { it.album == item.name }
-                }
+                artworkState.firstSongByAlbumName[item.name]
             item.id.startsWith("jellify-mix:") ->
-                remember(item, artworkState.mixes) {
-                    artworkState.mixes
-                        .firstOrNull { it.seed.id == item.id.removePrefix("jellify-mix:") }
-                        ?.seed
-                }
+                artworkState.mixBySeedId[item.id.removePrefix("jellify-mix:")]?.seed
             else -> item
         }
     val url = rememberArtworkSource(artworkState, artItem, 64, offline, loadArtwork).value

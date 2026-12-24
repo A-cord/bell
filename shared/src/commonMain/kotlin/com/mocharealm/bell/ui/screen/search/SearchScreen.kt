@@ -78,7 +78,10 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
     val text_search_placeholder = stringResource(Res.string.search_placeholder)
     val gridColumns = LocalMusicGridColumns.current
     val screenState by viewModel.state.collectAsState()
-    val artworkState = screenState.toMusicArtworkState()
+    val artworkState =
+        remember(screenState.library, screenState.sessionRevision, screenState.sessionAvailable) {
+            screenState.toMusicArtworkState()
+        }
     val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
 
     var localQuery by remember { mutableStateOf("") }

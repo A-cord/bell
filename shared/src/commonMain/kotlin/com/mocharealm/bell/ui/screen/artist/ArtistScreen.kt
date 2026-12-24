@@ -79,6 +79,9 @@ fun ArtistScreen(
     CompositionLocalProvider(LocalMusicDark provides true) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val width = with(LocalDensity.current) { artworkRequestWidth(maxWidth.toPx()) }
+            val popularTrackPages = remember(tracks, tabletMode) {
+                tracks.take(30).withIndex().toList().chunked(if (tabletMode) 3 else 5)
+            }
             val image = rememberArtistHeroImage(artist, state.artwork, width, offline, viewModel)
             val logo =
                 remember(
@@ -128,13 +131,18 @@ fun ArtistScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(tracks.take(30).chunked(if (tabletMode) 3 else 5)) { page ->
+                            items(
+                                popularTrackPages,
+                                key = { page -> "popular:" + page.firstOrNull()?.value?.id.orEmpty() },
+                                contentType = { "popular-track-page" },
+                            ) { page ->
                                 Column(
                                     if (tabletMode) Modifier.width(325.dp)
                                     else Modifier.fillParentMaxWidth()
                                 ) {
-                                    page.forEach { track ->
-                                        val index = tracks.indexOfFirst { it.id == track.id }
+                                    page.forEach { indexedTrack ->
+                                        val track = indexedTrack.value
+                                        val index = indexedTrack.index
                                         MusicTrackRow(
                                             artworkState = state.artwork,
                                             loadArtwork = loadArtwork,

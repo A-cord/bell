@@ -34,6 +34,10 @@ fun MusicSearchResults(
     val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
     val text_search_empty_description = stringResource(Res.string.search_empty_description)
     val text_search_empty_title = stringResource(Res.string.search_empty_title)
+    val artworkState =
+        remember(searchState.library, searchState.sessionRevision, searchState.sessionAvailable) {
+            searchState.toMusicArtworkState()
+        }
 
     MusicMenuSource {
         LazyColumn(
@@ -48,7 +52,7 @@ fun MusicSearchResults(
         ) {
             items(searchState.results, key = { it.id }) { item ->
                 MusicSearchRow(
-                    artworkState = searchState.toMusicArtworkState(),
+                    artworkState = artworkState,
                     loadArtwork = loadArtwork,
                     item = item,
                     downloaded = item.id in searchState.library.downloaded,
