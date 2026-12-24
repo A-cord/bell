@@ -137,8 +137,7 @@ internal fun BellAppContent(
     val displayLocaleTag = preferences["general.language"] ?: "system"
 
     val routeTitles =
-        remember(displayLocaleTag) {
-            (listOf(
+        (listOf(
                 Routes.Home,
                 Routes.Library,
                 Routes.Search,
@@ -196,8 +195,7 @@ internal fun BellAppContent(
                     Routes.settingsInfo(Routes.SettingsAudio, "spatial-audio"),
                     Routes.settingsInfo(Routes.SettingsAudio, "output"),
                 ))
-                .associateWith { routeTitle(it, displayLocaleTag) }
-        }
+            .associateWith { routeTitle(it, displayLocaleTag) }
 
     val menuStrings = rememberMenuStrings()
     val headerStrings =
