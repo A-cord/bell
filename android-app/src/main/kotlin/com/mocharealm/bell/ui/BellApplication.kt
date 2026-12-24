@@ -8,7 +8,6 @@ import android.net.Network
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
-import coil3.bitmapFactoryMaxParallelism
 import coil3.annotation.ExperimentalCoilApi
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
@@ -115,10 +114,5 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
                     .maxSizePercent(0.10)
                     .build()
             }
-            // Album-grid scrolling can enqueue many image decodes at once. Restrict concurrent
-            // BitmapFactory/ImageDecoder work so decode bursts do not compete with Compose's
-            // UI and RenderThread for CPU time. This affects loading throughput, not image size
-            // or quality.
-            .bitmapFactoryMaxParallelism(2)
             .build()
 }
