@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +41,7 @@ import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.screen.search.SearchState
 import com.mocharealm.bell.ui.screen.search.SearchViewModel
+import com.mocharealm.bell.ui.screen.player.collectAsStateWhile
 import com.mocharealm.bell.ui.screen.search.composables.MusicSearchResults
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.defaultGlassColors
@@ -64,7 +66,6 @@ internal fun NativeMusicSearchSurface(
     tabletMode: Boolean,
     topTabs: Boolean,
     searchFocused: Boolean,
-    searchState: SearchState,
     searchModel: SearchViewModel,
     searchQuery: TextFieldValue,
     onSearchQueryChange: (TextFieldValue) -> Unit,
@@ -78,6 +79,9 @@ internal fun NativeMusicSearchSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val cancelLabel = stringResource(Res.string.cancel)
+    // Search results/history are high-churn state. Keep that subscription inside this surface
+    // instead of the navigation host so result updates cannot recompose every retained page.
+    val searchState by searchModel.state.collectAsStateWhile(activeRoute == Routes.Search)
     val placeholder = stringResource(Res.string.search_placeholder)
     val libraryLabel = stringResource(Res.string.music_library)
     val favoritesLabel = stringResource(Res.string.favorites)

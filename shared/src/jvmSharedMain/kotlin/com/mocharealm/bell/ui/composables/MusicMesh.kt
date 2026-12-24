@@ -130,7 +130,7 @@ internal actual fun MusicMeshBackground(
         val viewport = size
         var first = true
         var moving = true
-        runMeshFrames(33_333_333L, { moving }) { time ->
+        runMeshFrames({ moving }) { time ->
             val levels = if (playing && audioReactive) spectrum.value else MusicSpectrum.Zero
             val next =
                 withContext(mesh.worker) {

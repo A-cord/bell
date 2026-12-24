@@ -91,7 +91,7 @@ private fun AlbumCollectionScreen(
                 )
             }
         } else {
-            items(albums, key = { it.id }) { item ->
+            items(albums, key = { it.id }, contentType = { "album-row" }) { item ->
                 val link =
                     rememberArtworkLink(item.id) {
                         actions.openItem(item, offline)

@@ -25,6 +25,7 @@ internal fun PlayerPanelContent(
     panel: PlayerPanel,
     state: PlayerState,
     viewModel: PlayerViewModel,
+    presentation: PlayerPresentation,
     width: Dp,
     coverTop: Dp,
     lyricsTop: Dp,
@@ -86,6 +87,7 @@ internal fun PlayerPanelContent(
                 MusicPlayerQueue(
                     state,
                     viewModel,
+                    presentation,
                     queueList,
                     Modifier.offset(
                             x = if (splitPlayerPanel) panelPaneStart else 0.dp,

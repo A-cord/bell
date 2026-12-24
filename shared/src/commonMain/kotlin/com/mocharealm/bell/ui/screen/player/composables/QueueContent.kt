@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -121,6 +120,7 @@ internal fun queueHistoryHeaderOffset(
 internal fun MusicPlayerQueue(
     state: PlayerState,
     viewModel: PlayerViewModel,
+    presentation: com.mocharealm.bell.ui.screen.player.PlayerPresentation,
     list: LazyListState,
     modifier: Modifier,
     collapsedHeight: Dp,
@@ -150,7 +150,6 @@ internal fun MusicPlayerQueue(
     val moveDown = stringResource(Res.string.move_song_down)
     val historyMessage = stringResource(Res.string.clear_history_confirmation)
     val queueMessage = stringResource(Res.string.clear_queue_confirmation)
-    val presentation by viewModel.presentation.collectAsState()
     var retainedConfirmation by remember { mutableStateOf(QueueConfirmation.History) }
     SideEffect { presentation.queueConfirmation?.let { retainedConfirmation = it } }
     QueueConfirmationAlert(

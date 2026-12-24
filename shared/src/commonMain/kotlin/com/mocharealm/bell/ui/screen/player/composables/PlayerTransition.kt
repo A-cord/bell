@@ -167,12 +167,20 @@ internal fun MusicPlayerSurface(
 
 @Composable
 private fun PlayerTransitionGlass(motion: PlayerMotion, corners: PlayerWindowCorners) {
-    val progress = motion.progress
-    // The glass renderer reads the corner radii from the concrete shape type.
+    val layoutDirection = LocalLayoutDirection.current
+    // Keep the Shape instance stable. Its outline reads the live motion value during drawing,
+    // rather than reading Animatable.value in composition and recomposing GlassSurface every frame.
+    val transitionShape =
+        remember(motion, corners, layoutDirection) {
+            liveShape { playerPanelShape(motion.progress, corners, layoutDirection) }
+        }
+    // This surface exists only while the mini/full player is transitioning. Rendering its
+    // backdrop at half resolution avoids full-screen, full-resolution glass work on every drag
+    // sample while retaining the same live bounds, corner morph and animation timing.
     MusicPlayerGlassLayer(
         Modifier.fillMaxSize().bellUiTrace("Player.Glass"),
-        playerPanelShape(progress, corners, LocalLayoutDirection.current),
-        halfResolution = progress > .45f,
+        transitionShape,
+        halfResolution = true,
     )
 }
 

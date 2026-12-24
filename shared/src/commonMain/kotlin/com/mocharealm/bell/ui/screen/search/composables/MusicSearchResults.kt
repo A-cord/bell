@@ -50,7 +50,11 @@ fun MusicSearchResults(
                     bottom = padding.calculateBottomPadding(),
                 ),
         ) {
-            items(searchState.results, key = { it.id }) { item ->
+            items(
+                searchState.results,
+                key = { it.id },
+                contentType = { "search-result" },
+            ) { item ->
                 MusicSearchRow(
                     artworkState = artworkState,
                     loadArtwork = loadArtwork,

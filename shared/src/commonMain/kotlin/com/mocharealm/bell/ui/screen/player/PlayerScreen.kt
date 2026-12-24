@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -132,11 +131,12 @@ internal data class PlayerScreenActions(
 internal fun PlayerScreen(
     dismiss: () -> Unit,
     viewModel: PlayerViewModel,
+    playerState: PlayerState,
+    presentation: PlayerPresentation,
     actions: PlayerScreenActions,
     listeningSheetVisible: Boolean,
     dragModifier: Modifier = Modifier,
 ) {
-    val playerState by viewModel.state.collectAsState()
     val motion = LocalPlayerMotion.current
     val active = motion?.visible != false
     val item = playerState.current
@@ -181,9 +181,12 @@ internal fun PlayerScreen(
     }
     val remote = playerState.remote
     val singing = viewModel.singing?.takeIf { remote == null }
-    val singState = singing?.state?.collectAsState()
+    val singState =
+        singing?.state?.collectAsStateWhile(
+            active = motion?.fullyExpanded != false,
+            snapshotKey = motion?.visible,
+        )
     val singingEnabled by remember(singState) { derivedStateOf { singState?.value?.enabled == true } }
-    val presentation by viewModel.presentation.collectAsState()
     val panel = presentation.panel
     val remoteLyrics by
         produceState(
@@ -315,16 +318,21 @@ internal fun PlayerScreen(
     val lyric = lyricPresentation.lyric
     val lyricsTypography = rememberMusicLyricsTypography(clientPreferences)
     val remoteState = viewModel.remotePlayback?.state
+    // The player is composed and drawn into its transition layer while opening/closing, but
+    // frame-by-frame lyric/progress state is only needed once the sheet is fully expanded.
+    // Keeping this clock active during the morph causes an independent 60/90/120 Hz stream of
+    // state writes while PlayerMotion is already driving the same frames.
+    val playbackClockActive = motion?.fullyExpanded != false
     val position =
         when {
             remote?.awaitingTrack == true -> remember { mutableIntStateOf(0) }
             remote != null && !remote.showSourceTrack && remoteState != null ->
                 key(remote.playingEntryId) {
                     rememberRemotePlaybackPosition(
-                        remoteState, remote.id, item.id, item.durationMs, active,
+                        remoteState, remote.id, item.id, item.durationMs, playbackClockActive,
                     )
                 }
-            else -> rememberPlaybackPosition(viewModel.playback, active)
+            else -> rememberPlaybackPosition(viewModel.playback, playbackClockActive)
         }
     val seekEnabled = remote == null || remote.canSeek && item.durationMs > 0
     val remoteStatus = remote?.let { stringResource(Res.string.playing_on_device, it.label) }
@@ -594,6 +602,7 @@ internal fun PlayerScreen(
                                 panel = panel,
                                 state = screenState,
                                 viewModel = viewModel,
+                                presentation = presentation,
                                 width = width,
                                 coverTop = coverTop,
                                 lyricsTop = lyricsTop,
@@ -691,6 +700,7 @@ internal fun PlayerScreen(
                                     SingControl(
                                         controller = singing,
                                         itemId = item.id,
+                                        singingState = checkNotNull(singState),
                                         right = right,
                                         anchor =
                                             if (tablet && hasLanguage) anchor + LyricsControlSize + 10.dp

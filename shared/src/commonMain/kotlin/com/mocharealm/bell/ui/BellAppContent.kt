@@ -85,6 +85,7 @@ import com.mocharealm.bell.ui.nav.LocalArtworkNavigation
 import com.mocharealm.bell.ui.nav.LocalMusicPlayerBackdropHost
 import com.mocharealm.bell.ui.nav.LocalPlayerArtworkRole
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
+import com.mocharealm.bell.ui.nav.LocalMusicPageActive
 import com.mocharealm.bell.ui.nav.MusicNavigationHost
 import com.mocharealm.bell.ui.nav.MusicPlayerBackdropHost
 import com.mocharealm.bell.ui.nav.NavigationIntent
@@ -123,6 +124,9 @@ import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.displayText
 import com.mocharealm.bell.ui.utils.rememberMenuStrings
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import com.mocharealm.bell.ui.screen.player.miniPlayerSnapshot
 
 @Composable
 internal fun BellAppContent(
@@ -285,22 +289,29 @@ internal fun BellAppContent(
     val libraryDialogActions = appFeatures.libraryDialogActions
     val homeViewModel = appFeatures.home
     val playerViewModel = appFeatures.player
-    val playerFeatureState by playerViewModel.state.collectAsState()
-    // The mini-player gets the live snapshot locally; retained pages only observe page-relevant
-    // fields so the playback clock does not invalidate every navigation entry.
-    val latestPlayerFeatureState = rememberUpdatedState(playerFeatureState)
+    // The navigation shell deliberately observes only mini-player fields. Audio report revisions,
+    // duration, mix and lyric changes are consumed by the expanded player, not by every page.
+    val miniPlayerStateFlow =
+        remember(playerViewModel) {
+            playerViewModel.state.map { it.miniPlayerSnapshot() }.distinctUntilChanged()
+        }
+    val miniPlayerState by
+        miniPlayerStateFlow.collectAsState(
+            initial = playerViewModel.state.value.miniPlayerSnapshot()
+        )
+    val latestMiniPlayerState = rememberUpdatedState(miniPlayerState)
     val pagePlayerState =
         remember(
-            playerFeatureState.current,
-            playerFeatureState.audio.paused,
-            playerFeatureState.autoMix,
-            playerFeatureState.manualQueueCount,
+            miniPlayerState.current,
+            miniPlayerState.audio.paused,
+            miniPlayerState.autoMix,
+            miniPlayerState.manualQueueCount,
         ) {
             BellAppPagePlayerState(
-                current = playerFeatureState.current,
-                paused = playerFeatureState.audio.paused,
-                autoMix = playerFeatureState.autoMix,
-                manualQueueCount = playerFeatureState.manualQueueCount,
+                current = miniPlayerState.current,
+                paused = miniPlayerState.audio.paused,
+                autoMix = miniPlayerState.autoMix,
+                manualQueueCount = miniPlayerState.manualQueueCount,
             )
         }
     var listeningSheet by remember(session) { mutableStateOf(false) }
@@ -531,7 +542,7 @@ internal fun BellAppContent(
                 },
             )
         }
-    val miniOfflineOnly = LocalMusicOffline.current && playerFeatureState.remote == null
+    val miniOfflineOnly = LocalMusicOffline.current && miniPlayerState.remote == null
     MusicSystemBars(
         playerMotion.pastMidpoint ||
             creditsDark ||
@@ -561,8 +572,8 @@ internal fun BellAppContent(
                             val velocityThreshold = with(LocalDensity.current) { 700.dp.toPx() }
                             LoadPlayerArtwork(
                                 playerMotion,
-                                playerFeatureState.artwork,
-                                playerFeatureState.current,
+                                miniPlayerState.artwork,
+                                miniPlayerState.current,
                                 maxWidth,
                                 maxHeight,
                                 miniOfflineOnly,
@@ -740,7 +751,9 @@ internal fun BellAppContent(
                                                 )
                                                     AmbientArtwork(
                                                         albumViewModel.state
-                                                            .collectAsState()
+                                                            .collectAsStateWhile(
+                                                                LocalMusicPageActive.current
+                                                            )
                                                             .value.artwork,
                                                         detailAlbum,
                                                         detail.offline,
@@ -785,7 +798,7 @@ internal fun BellAppContent(
                                     }
                                 val miniPlayerContent: @Composable () -> Unit =
                                     remember(
-                                        latestPlayerFeatureState,
+                                        latestMiniPlayerState,
                                         playerViewModel,
                                         menuStrings,
                                         searchMenuState,
@@ -799,7 +812,7 @@ internal fun BellAppContent(
                                         velocityThreshold,
                                     ) {
                                         {
-                                            val miniState = latestPlayerFeatureState.value
+                                            val miniState = latestMiniPlayerState.value
                                             CompositionLocalProvider(
                                                 LocalPlayerArtworkRole provides
                                                     PlayerArtworkRole.Mini,
@@ -817,7 +830,7 @@ internal fun BellAppContent(
                                                             share,
                                                             leavePlayer = {
                                                                 if (
-                                                                    latestPlayerFeatureState.value.current !=
+                                                                    latestMiniPlayerState.value.current !=
                                                                         null
                                                                 ) {
                                                                     playerMotion.settle(true)
@@ -875,7 +888,7 @@ internal fun BellAppContent(
                                     remember(
                                         libraryPreferences.pins,
                                         libraryPreferences.sections,
-                                        playerFeatureState.artwork,
+                                        miniPlayerState.artwork,
                                         libraryActions,
                                         session,
                                         catalogState.userImageTag,
@@ -883,7 +896,7 @@ internal fun BellAppContent(
                                         BellSidebar(
                                             pins = libraryPreferences.pins,
                                             sections = libraryPreferences.sections,
-                                            artwork = playerFeatureState.artwork,
+                                            artwork = miniPlayerState.artwork,
                                             actions = libraryActions,
                                             accountName = session.user.name,
                                             avatarUrl =
@@ -912,12 +925,7 @@ internal fun BellAppContent(
                             BellPlayerOverlay(
                                 state =
                                     BellPlayerOverlayState(
-                                        current = playerFeatureState.current,
                                         session = session,
-                                        sessionRevision =
-                                            playerFeatureState.artwork.sessionRevision,
-                                        audio = playerFeatureState.audio,
-                                        artwork = playerFeatureState.artwork,
                                         menu = searchMenuState,
                                         offlineOnly = miniOfflineOnly,
                                     ),
@@ -934,9 +942,9 @@ internal fun BellAppContent(
                                 onShowListeningSheet = { listeningSheet = true },
                             )
                             ListeningGroupsSheet(
-                                playerFeatureState.listening,
-                                playerFeatureState.currentUserName,
-                                playerFeatureState.currentUserId,
+                                miniPlayerState.listening,
+                                miniPlayerState.currentUserName,
+                                miniPlayerState.currentUserId,
                                 playerViewModel,
                                 visible = listeningSheet,
                             ) {

@@ -12,8 +12,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.playback.SingingController
+import com.mocharealm.bell.domain.playback.SingingState
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.sing
 import com.mocharealm.bell.ui.composables.LyricsControlBackgroundAlpha
@@ -67,13 +68,14 @@ import org.jetbrains.compose.resources.stringResource
 internal fun SingControl(
     controller: SingingController,
     itemId: String,
+    singingState: State<SingingState>,
     right: Dp,
     anchor: Dp,
     fromTop: Boolean,
     alpha: () -> Float,
     revealControls: () -> Unit,
 ) {
-    val state by controller.state.collectAsState()
+    val state by singingState
     val title = stringResource(Res.string.sing)
     var dragging by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }

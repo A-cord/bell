@@ -107,7 +107,11 @@ internal fun LibraryScreen(
             }
         }
 
-    MusicPage(title ?: text_library, scrollToTopKey = editing?.mode) {
+    MusicPage(
+        title ?: text_library,
+        scrollToTopKey = editing?.mode,
+        topBarBlurEnabled = false,
+    ) {
         item("library-pins") {
             LibraryBrowseContent(!editingSections) {
                 LibraryPinGrid(

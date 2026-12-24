@@ -87,12 +87,17 @@ internal fun LibraryPinGrid(
 ) {
     val editable = editing?.mode == LibraryEditMode.Pins
     val byId = remember(pins) { pins.associateBy { it.id } }
+    // Pin order changes only while editing. Reuse the visible ID list for ordinary browsing
+    // instead of allocating it again whenever the surrounding library recomposes.
     val ids =
-        if (editable) {
-            (editing.pinOrder + byId.keys).distinct().filter {
-                it in byId && it !in editing.removedPins
-            }
-        } else byId.keys.toList()
+        remember(byId, editable, editing?.pinOrder, editing?.removedPins) {
+            if (editable) {
+                val editor = checkNotNull(editing)
+                (editor.pinOrder + byId.keys).distinct().filter {
+                    it in byId && it !in editor.removedPins
+                }
+            } else byId.keys.toList()
+        }
     val currentIds by rememberUpdatedState(ids)
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -218,7 +223,7 @@ internal fun LibraryPinGrid(
                         Box(
                             Modifier.then(gestures)
                                 .then(
-                                    if (dragging) Modifier
+                                    if (!editable || dragging) Modifier
                                     else Modifier.animateBounds(this@LookaheadScope)
                                 )
                         ) {

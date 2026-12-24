@@ -229,7 +229,11 @@ fun ArtistScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(albums, key = { it.id }) { album ->
+                            items(
+                                albums,
+                                key = { it.id },
+                                contentType = { "album-card" },
+                            ) { album ->
                                 AlbumTile(
                                     artworkState = state.artwork,
                                     loadArtwork = loadArtwork,

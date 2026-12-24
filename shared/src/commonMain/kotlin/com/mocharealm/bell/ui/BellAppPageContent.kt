@@ -4,7 +4,6 @@ package com.mocharealm.bell.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +20,7 @@ import com.mocharealm.bell.ui.composables.songMenu
 import com.mocharealm.bell.ui.nav.PlayerMotion
 import com.mocharealm.bell.ui.nav.RouteKey
 import com.mocharealm.bell.ui.nav.Routes
+import com.mocharealm.bell.ui.nav.LocalMusicPageActive
 import com.mocharealm.bell.ui.nav.routeTitle
 import com.mocharealm.bell.ui.screen.album.AlbumDetailContentState
 import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
@@ -45,6 +45,7 @@ import com.mocharealm.bell.ui.screen.library.LibraryScreenState
 import com.mocharealm.bell.ui.screen.library.composables.LibraryCollection
 import com.mocharealm.bell.ui.screen.library.composables.RecentlyAddedLayoutPreference
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
+import com.mocharealm.bell.ui.screen.player.collectAsStateWhile
 import com.mocharealm.bell.ui.screen.player.PlayerPanel
 import com.mocharealm.bell.ui.screen.playlists.PlaylistsScreen
 import com.mocharealm.bell.ui.screen.search.SearchScreen
@@ -114,6 +115,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
     val navigate = context.navigate
     val playerMotion = context.playerMotion
     val playerState = context.playerState
+    val pageActive = LocalMusicPageActive.current
     val libraryActions = appFeatures.libraryActions
     val albumViewModel = appFeatures.album
     val playlistsViewModel = appFeatures.playlists
@@ -165,7 +167,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
             favoriteSongs ||
                 (key.startsWith("album:") && routeAlbum != null && routeAlbum.type != "MusicArtist")
         ) {
-            val albumFeatureState = albumViewModel.state.collectAsState().value
+            val albumFeatureState = albumViewModel.state.collectAsStateWhile(pageActive).value
             AlbumState(
                 album = routeAlbum,
                 albumSongs = routeDetailState.tracks,
@@ -240,7 +242,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
             key.startsWith("album:") && routeAlbum?.type == "MusicArtist" -> {
                 val artistPageState =
                     artistViewModel.state
-                        .collectAsState()
+                        .collectAsStateWhile(pageActive)
                         .value
                         .copy(
                             artist = routeAlbum,
@@ -341,7 +343,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
             pageRoute == Routes.Playlists || pageRoute == Routes.DownloadedPlaylists ->
                 PlaylistsScreen(
                     playlistsViewModel.state
-                        .collectAsState()
+                        .collectAsStateWhile(pageActive)
                         .value
                         .copy(playlists = pageCatalog.playlists),
                     {

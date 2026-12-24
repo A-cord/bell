@@ -37,3 +37,19 @@ data class PlaybackUiState(
     val current: Item?
         get() = queue.getOrNull(queueIndex)
 }
+
+/**
+ * The navigation shell only needs stable mini-player fields. In particular, the engine's
+ * per-report revision/duration/mix metadata must not invalidate every library/search page.
+ * The expanded player still observes the complete PlayerState while it is visible.
+ */
+internal fun PlayerState.miniPlayerSnapshot(): PlayerState =
+    copy(
+        audio = PlayerAudioUiState(paused = audio.paused),
+        lyrics = LyricDocument(),
+        history = emptyList(),
+        queueKeys = emptyList(),
+        queueContext = null,
+        autoPlay = false,
+        buffering = buffering || audio.buffering,
+    )

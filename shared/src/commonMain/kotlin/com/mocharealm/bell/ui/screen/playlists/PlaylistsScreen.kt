@@ -111,7 +111,7 @@ internal fun PlaylistsScreen(
                 link.open,
             )
         }
-        items(playlists, key = { it.id }) { item ->
+        items(playlists, key = { it.id }, contentType = { "playlist-row" }) { item ->
             val link =
                 rememberArtworkLink(item.id) {
                     viewModel.accept(PlaylistsIntent.OpenAlbum(item, offline))

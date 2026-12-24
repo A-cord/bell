@@ -147,7 +147,7 @@ fun AlbumScreen(
             )
     }
     CompositionLocalProvider(LocalMusicPlayerPlus provides true) {
-        MusicPage(albumTitle, largeTitle = false) {
+        MusicPage(albumTitle, largeTitle = false, topBarBlurEnabled = false) {
             item {
                 Spacer(Modifier.height(16.dp))
                 if (tabletMode) {
@@ -383,6 +383,7 @@ fun AlbumScreen(
                     key = { index, item ->
                         if (playlist) "playlist:$index:${item.id}" else item.id
                     },
+                    contentType = { _, _ -> "music-track-row" },
                 ) { index, item ->
                     MusicTrackRow(
                         artworkState = state.artwork,

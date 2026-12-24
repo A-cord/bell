@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.cache
@@ -26,17 +27,17 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.scale
 import androidx.compose.ui.layout.ContentScale
@@ -72,15 +73,21 @@ import com.mocharealm.bell.ui.nav.LocalPlayerMotion
 import com.mocharealm.bell.ui.nav.PlayerArtworkRole
 import com.mocharealm.bell.ui.nav.PlayerMotion
 import com.mocharealm.bell.ui.nav.SharedArtworkImage
+import com.mocharealm.bell.ui.nav.bellUiTrace
+import com.mocharealm.bell.ui.nav.traceBellUi
 import com.mocharealm.bell.ui.nav.musicCorners
 import com.mocharealm.bell.ui.nav.musicSharedArtwork
 import com.mocharealm.bell.ui.nav.musicSharedContainer
 import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
+// Artwork lookup maps are deliberately resolved by ArtworkLookupIndexCache on Dispatchers.Default,
+// rather than by lazy properties that would group the complete library on the UI thread.
 data class MusicArtworkState(
     val sessionAvailable: Boolean,
     val currentId: String? = null,
@@ -90,21 +97,7 @@ data class MusicArtworkState(
     val albums: List<Item> = emptyList(),
     val mediaRevision: Int = 0,
     val sessionRevision: Long = 0,
-) {
-    // Artwork is composed for every visible row. Resolve synthetic album/mix artwork through
-    // indexes built once per immutable artwork snapshot instead of scanning the full library
-    // separately for every tile on every recomposition.
-    internal val firstSongByAlbumName: Map<String, Item> by lazy(LazyThreadSafetyMode.NONE) {
-        songs.filter { it.album != null }.groupBy { it.album!! }
-            .mapValues { (_, matches) -> matches.first() }
-    }
-    internal val albumById: Map<String, Item> by lazy(LazyThreadSafetyMode.NONE) {
-        albums.groupBy { it.id }.mapValues { (_, matches) -> matches.first() }
-    }
-    internal val mixBySeedId: Map<String, MusicMix> by lazy(LazyThreadSafetyMode.NONE) {
-        mixes.groupBy { it.seed.id }.mapValues { (_, matches) -> matches.first() }
-    }
-}
+)
 
 internal data class MeshArtworkKey(
     val session: Session?,
@@ -115,6 +108,78 @@ internal data class MeshArtworkKey(
     val imageTag: String?,
     val offline: Boolean,
 )
+
+private data class ArtworkLookupIndex(
+    val firstSongByAlbumName: Map<String, Item>,
+    val albumById: Map<String, Item>,
+    val mixBySeedId: Map<String, MusicMix>,
+)
+
+/**
+ * A one-snapshot cache shared by all visible artwork tiles. Building the indexes is O(library
+ * size), so it must happen on Dispatchers.Default and only once for a given immutable snapshot.
+ */
+private object ArtworkLookupIndexCache {
+    private val mutex = Mutex()
+    private var cachedSongs: List<Item>? = null
+    private var cachedAlbums: List<Item>? = null
+    private var cachedMixes: List<MusicMix>? = null
+    private var cachedIndex: ArtworkLookupIndex? = null
+
+    suspend fun get(
+        songs: List<Item>,
+        albums: List<Item>,
+        mixes: List<MusicMix>,
+    ): ArtworkLookupIndex = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            cachedIndex?.takeIf {
+                cachedSongs === songs && cachedAlbums === albums && cachedMixes === mixes
+            } ?: traceBellUi({
+                "Bell.Artwork.Index.Build songs=${songs.size} albums=${albums.size} mixes=${mixes.size}"
+            }) {
+                val firstSongByAlbumName = HashMap<String, Item>()
+                for (song in songs) {
+                    val albumName = song.album ?: continue
+                    if (!firstSongByAlbumName.containsKey(albumName)) {
+                        firstSongByAlbumName[albumName] = song
+                    }
+                }
+
+                val albumById = HashMap<String, Item>()
+                for (album in albums) {
+                    if (!albumById.containsKey(album.id)) albumById[album.id] = album
+                }
+
+                val mixBySeedId = HashMap<String, MusicMix>()
+                for (mix in mixes) {
+                    if (!mixBySeedId.containsKey(mix.seed.id)) {
+                        mixBySeedId[mix.seed.id] = mix
+                    }
+                }
+
+                ArtworkLookupIndex(firstSongByAlbumName, albumById, mixBySeedId).also {
+                    cachedSongs = songs
+                    cachedAlbums = albums
+                    cachedMixes = mixes
+                    cachedIndex = it
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberArtworkLookupIndex(
+    state: MusicArtworkState,
+    enabled: Boolean,
+): State<ArtworkLookupIndex?> {
+    val songs = state.songs
+    val albums = state.albums
+    val mixes = state.mixes
+    return produceState<ArtworkLookupIndex?>(null, enabled, songs, albums, mixes) {
+        value = if (enabled) ArtworkLookupIndexCache.get(songs, albums, mixes) else null
+    }
+}
 
 @Composable
 internal fun MusicArtwork(
@@ -155,6 +220,18 @@ internal fun MusicArtwork(
     val motion = LocalPlayerMotion.current
     val role = LocalPlayerArtworkRole.current.takeIf { sharedKey?.startsWith("playing:") == true }
     val navigation = LocalArtworkNavigation.current.takeIf { role == null && sharedKey != null }
+    // A list can contain hundreds of sharedKey-bearing tiles, but only the tapped artwork
+    // participates in the current transition. Keep inactive tiles out of SharedTransitionLayout.
+    val sharedArtworkEnabled by
+        remember(navigation, sharedKey, sharedDestination, animateSharedArtwork) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                animateSharedArtwork &&
+                    (sharedDestination ||
+                        navigation?.origin?.let {
+                            it.animateCover && it.coverKey == sharedKey
+                        } == true)
+            }
+        }
     val sharedSlot =
         remember(navigation, sharedKey) {
             sharedKey?.let { navigation?.artworkSlot(it) }
@@ -186,18 +263,23 @@ internal fun MusicArtwork(
                         drawContent()
                 }
         else Modifier
+    val needsLookup =
+        item?.id?.startsWith("jellify-album:") == true ||
+            item?.id?.startsWith("jellify-mix:") == true ||
+            (item?.primaryImageAspectRatio == null && item?.albumId != null)
+    val artworkLookup by rememberArtworkLookupIndex(artworkState, needsLookup)
     val artItem =
         when {
             item?.id?.startsWith("jellify-album:") == true ->
-                artworkState.firstSongByAlbumName[item.name]
+                artworkLookup?.firstSongByAlbumName?.get(item.name)
             item?.id?.startsWith("jellify-mix:") == true ->
-                artworkState.mixBySeedId[item.id.removePrefix("jellify-mix:")]?.seed
+                artworkLookup?.mixBySeedId?.get(item.id.removePrefix("jellify-mix:"))?.seed
             else -> item
         }
     val ratioHint =
         artItem?.primaryImageAspectRatio
             ?: artItem?.albumId?.let { albumId ->
-                artworkState.albumById[albumId]?.primaryImageAspectRatio
+                artworkLookup?.albumById?.get(albumId)?.primaryImageAspectRatio
             }
     val artist = artItem?.type == "MusicArtist"
     val initialRatio = ratioHint?.takeIf { it.isFinite() && it > 0f }
@@ -210,6 +292,7 @@ internal fun MusicArtwork(
         val displayedWidth =
             if (wantsCrop && initialRatio != null) maxOf(maxWidth, maxHeight * initialRatio)
             else maxWidth
+        val shadowPixels = with(density) { shadowElevation.toPx() }
         val requestedWidth = resolutionHint?.takeIf { it > 0 }
         val measuredWidth = with(density) { artworkRequestWidth(displayedWidth.toPx()) }
         // A shared element can be measured at intermediate bounds. Keep the endpoint request.
@@ -289,10 +372,16 @@ internal fun MusicArtwork(
             }
         Box(
             Modifier.size(artWidth, artHeight)
+                .bellUiTrace("Artwork")
                 .then(playerArtwork)
-                .then(musicSharedArtwork(sharedKey.takeIf { role == null && animateSharedArtwork }))
-                .shadow(shadowElevation, shape, clip = false)
-                .clip(shape)
+                .then(musicSharedArtwork(sharedKey.takeIf { role == null && sharedArtworkEnabled }))
+                // Shadow and clip used to allocate two nested graphics layers for every cover.
+                // One layer can apply the same outline, elevation and clipping together.
+                .graphicsLayer {
+                    this.shape = shape
+                    this.shadowElevation = shadowPixels
+                    clip = true
+                }
                 .background(musicArtworkPlaceholderBackground(dark))
                 .then(
                     if (showBorder)
@@ -330,7 +419,17 @@ internal fun MusicArtwork(
                     contentScale = imageScale,
                     onSuccess = { result ->
                         val image = result.result.image
-                        loaded = image
+                        // Ordinary artwork with a known aspect ratio and no shared-element slot
+                        // does not use this local image state. Avoid a redundant tile recomposition
+                        // for those requests; retain it when an intrinsic ratio or shared fallback
+                        // is needed for the existing layout/shared-element hand-off.
+                        val needsIntrinsicRatio = initialRatio == null && !wantsCrop
+                        if (
+                            needsIntrinsicRatio || decoded != null || sharedDestination ||
+                                sharedSlot != null
+                        ) {
+                            loaded = image
+                        }
                         if (sharedDestination) destinationImage = image
                         else if (sharedSlot != null && artItem != null) {
                             sharedSlot.value =
@@ -345,7 +444,7 @@ internal fun MusicArtwork(
                                 )
                         }
                     },
-                    onError = { loaded = null },
+                    onError = { if (decoded != null) loaded = null },
                 )
             }
         }
@@ -480,7 +579,11 @@ internal fun rememberArtworkSource(
             val current = latestItem
             value =
                 if (state.sessionAvailable && current != null) {
-                    withContext(Dispatchers.IO) { resolver(current, width, offline) }
+                    withContext(Dispatchers.IO) {
+                        traceBellUi({ "Bell.Artwork.SourceResolve" }) {
+                            resolver(current, width, offline)
+                        }
+                    }
                 } else null
         }
     }
@@ -493,12 +596,17 @@ internal fun rememberMusicArtworkColor(
     loadArtwork: (Item, Int, Boolean) -> String?,
     loadArtworkPixels: suspend (String) -> ByteArray,
 ): State<Color> {
+    val needsLookup =
+        item.id.startsWith("jellify-album:") ||
+            item.id.startsWith("jellify-mix:") ||
+            (item.primaryImageAspectRatio == null && item.albumId != null)
+    val artworkLookup by rememberArtworkLookupIndex(artworkState, needsLookup)
     val artItem =
         when {
             item.id.startsWith("jellify-album:") ->
-                artworkState.firstSongByAlbumName[item.name]
+                artworkLookup?.firstSongByAlbumName?.get(item.name)
             item.id.startsWith("jellify-mix:") ->
-                artworkState.mixBySeedId[item.id.removePrefix("jellify-mix:")]?.seed
+                artworkLookup?.mixBySeedId?.get(item.id.removePrefix("jellify-mix:"))?.seed
             else -> item
         }
     val url = rememberArtworkSource(artworkState, artItem, 64, offline, loadArtwork).value

@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -65,12 +64,14 @@ import com.mocharealm.bell.ui.composables.EmptyMusic
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
+import com.mocharealm.bell.ui.nav.LocalMusicPageActive
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.coverKey
 import com.mocharealm.bell.ui.nav.musicCorners
 import com.mocharealm.bell.ui.nav.musicSharedContainer
 import com.mocharealm.bell.ui.nav.rememberArtworkLink
 import com.mocharealm.bell.ui.screen.home.composables.MusicShelf
+import com.mocharealm.bell.ui.screen.player.collectAsStateWhile
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -91,7 +92,8 @@ internal fun HomeScreen(
     val text_recommended_for_you = stringResource(Res.string.recommended_for_you)
     val mixDescription = stringResource(Res.string.mix_description)
 
-    val observedState by viewModel.state.collectAsState()
+    val pageActive = LocalMusicPageActive.current
+    val observedState by viewModel.state.collectAsStateWhile(pageActive)
     val screenState = observedState
     val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
     val genreShelves by
@@ -161,7 +163,11 @@ internal fun HomeScreen(
                         PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(screenState.recommendations, key = { it.id }) { item ->
+                    items(
+                        screenState.recommendations,
+                        key = { it.id },
+                        contentType = { "recommendation-card" },
+                    ) { item ->
                         val link =
                             rememberArtworkLink(item.id, animateCover = false) {
                                 viewModel.accept(HomeIntent.OpenItem(item))
@@ -266,7 +272,7 @@ internal fun HomeScreen(
                                                     scaleY = -1f
                                                     colorFilter = reflectionColorFilter
                                                 }
-                                                .blur(48.dp),
+                                                .blur(8.dp),
                                             loadArtwork,
                                             0.dp,
                                             contentScale =
@@ -337,7 +343,11 @@ internal fun HomeScreen(
                         PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(screenState.mixes, key = { it.seed.id }) { mix ->
+                    items(
+                        screenState.mixes,
+                        key = { it.seed.id },
+                        contentType = { "mix-card" },
+                    ) { mix ->
                         val link =
                             rememberArtworkLink("jellify-mix:${mix.seed.id}") {
                                 viewModel.accept(HomeIntent.OpenMix(mix))

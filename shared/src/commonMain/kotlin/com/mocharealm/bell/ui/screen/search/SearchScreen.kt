@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +54,10 @@ import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicSearchFieldGroup
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
+import com.mocharealm.bell.ui.nav.LocalMusicPageActive
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.screen.search.composables.MusicSearchRow
+import com.mocharealm.bell.ui.screen.player.collectAsStateWhile
 import com.mocharealm.bell.ui.screen.search.composables.toMusicArtworkState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -77,7 +78,8 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
     val text_search = stringResource(Res.string.search)
     val text_search_placeholder = stringResource(Res.string.search_placeholder)
     val gridColumns = LocalMusicGridColumns.current
-    val screenState by viewModel.state.collectAsState()
+    val pageActive = LocalMusicPageActive.current
+    val screenState by viewModel.state.collectAsStateWhile(pageActive)
     val artworkState =
         remember(screenState.library, screenState.sessionRevision, screenState.sessionAvailable) {
             screenState.toMusicArtworkState()
@@ -89,12 +91,14 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
     val query = if (tabletMode) LocalMusicSearchQuery.current else localQuery
     val nativeSearch = LocalMusicNativeSearch.current
     val onSearchFocusChanged = LocalMusicSearchFocusChange.current
-    LaunchedEffect(viewModel) { viewModel.accept(SearchIntent.RefreshHome) }
+    LaunchedEffect(viewModel, pageActive) {
+        if (pageActive) viewModel.accept(SearchIntent.RefreshHome)
+    }
     val focused = LocalMusicSearchFocused.current
     val genreRows = remember(screenState.genres, gridColumns) {
         screenState.genres.chunked(gridColumns)
     }
-    val genreArtwork = if (!focused && query.isBlank()) {
+    val genreArtwork = if (pageActive && !focused && query.isBlank()) {
         key(screenState.sessionRevision) {
             val genres = screenState.genres
             val albums = screenState.library.albums
@@ -158,7 +162,7 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
                     )
                 }
             }
-            items(screenState.searchHistory, key = { it.id }) { item ->
+            items(screenState.searchHistory, key = { it.id }, contentType = { "search-history" }) { item ->
                 MusicSearchRow(
                     artworkState = artworkState,
                     loadArtwork = loadArtwork,
@@ -226,7 +230,7 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
                 item { EmptyMusic(text_browse_music, text_genres_empty_description) }
         }
         if (!nativeSearch && query.isNotBlank())
-            items(screenState.results, key = { it.id }) { item ->
+            items(screenState.results, key = { it.id }, contentType = { "search-result" }) { item ->
                 MusicSearchRow(
                     artworkState = artworkState,
                     loadArtwork = loadArtwork,

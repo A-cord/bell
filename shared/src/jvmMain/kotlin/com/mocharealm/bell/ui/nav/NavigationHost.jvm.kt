@@ -163,7 +163,11 @@ internal actual fun MusicNavigationHost(
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                content(route)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalMusicPageActive provides true
+                ) {
+                    content(route)
+                }
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp)) {
                     miniPlayer()
                 }
@@ -187,6 +191,7 @@ actual fun MusicPage(
     scrollToTopKey: Any?,
     @Suppress("UNUSED_PARAMETER") alwaysShowTopBarTitle: Boolean,
     backgroundColor: Color?,
+    @Suppress("UNUSED_PARAMETER") topBarBlurEnabled: Boolean,
     content: LazyListScope.() -> Unit,
 ) {
     val list = rememberLazyListState()

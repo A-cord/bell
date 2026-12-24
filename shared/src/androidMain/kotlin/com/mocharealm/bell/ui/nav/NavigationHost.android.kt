@@ -118,8 +118,12 @@ import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition
 import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabBarDefaults
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+
+private val NoopSearchFocusChange: (Boolean) -> Unit = {}
 
 @Composable
 internal actual fun MusicNavigationHost(
@@ -233,6 +237,7 @@ internal actual fun MusicNavigationHost(
         if (route == pendingBackTarget) pendingBackTarget = null
     }
     val active = backStack.lastOrNull() ?: route
+    val activeRouteState = rememberUpdatedState(active)
     val tabletMode = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val adaptive = rememberGlasmioAdaptiveNavigationState()
     val layout = if (tabletMode) GlasmioNavigationLayout.TopTabs else glasmioNavigationLayout()
@@ -265,10 +270,24 @@ internal actual fun MusicNavigationHost(
     val direction = LocalLayoutDirection.current
     val density = LocalDensity.current.density
     val selected = if (active == Routes.Search) text_search else selectedTab
-    val searchState by searchModel.state.collectAsState()
-    var searchQuery by remember(searchModel) { mutableStateOf(TextFieldValue(searchState.query)) }
+    val searchQueryFlow =
+        remember(searchModel) { searchModel.state.map { it.query }.distinctUntilChanged() }
+    val observedSearchQuery by
+        searchQueryFlow.collectAsState(initial = searchModel.state.value.query)
+    var searchQuery by remember(searchModel) { mutableStateOf(TextFieldValue(observedSearchQuery)) }
+    LaunchedEffect(observedSearchQuery) {
+        if (searchQuery.text != observedSearchQuery)
+            searchQuery = TextFieldValue(observedSearchQuery)
+    }
     var searchBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var searchEditing by remember { mutableStateOf(false) }
+    // Stable callback: changing root navigation/search state must not replace this CompositionLocal
+    // value in every retained page.
+    val searchFocusChange = remember {
+        { focused: Boolean ->
+            if (activeRouteState.value == Routes.Search) searchEditing = focused
+        }
+    }
     var searchEntryCompact by remember { mutableFloatStateOf(0f) }
     val searchFocused = active == Routes.Search && searchEditing
     LaunchedEffect(active) {
@@ -368,7 +387,6 @@ internal actual fun MusicNavigationHost(
             tabletMode = tabletMode,
             topTabs = topTabs,
             searchFocused = searchFocused,
-            searchState = searchState,
             searchModel = searchModel,
             searchQuery = searchQuery,
             onSearchQueryChange = {
@@ -488,11 +506,46 @@ internal actual fun MusicNavigationHost(
                                 },
                                 entryProvider = { key ->
                                     NavEntry(key = key, contentKey = key) {
+                                        // Nav3 retains outgoing entries for their exit transition.
+                                        // Do not feed every retained page fresh root lambdas when
+                                        // catalog/download state changes. An inactive page keeps
+                                        // the last snapshot from when it was foregrounded; the
+                                        // active page always receives the latest callbacks.
+                                        val latestPageContent = rememberUpdatedState(content)
+                                        val latestPageBackground = rememberUpdatedState(background)
+                                        var retainedPageContent by
+                                            remember(key) { mutableStateOf(content) }
+                                        var retainedPageBackground by
+                                            remember(key) { mutableStateOf(background) }
+                                        SideEffect {
+                                            if (key == active) {
+                                                retainedPageContent = latestPageContent.value
+                                                retainedPageBackground = latestPageBackground.value
+                                            }
+                                        }
+                                        val renderPageContent =
+                                            if (key == active) latestPageContent.value
+                                            else retainedPageContent
+                                        val renderPageBackground =
+                                            if (key == active) latestPageBackground.value
+                                            else retainedPageBackground
+                                        val latestActiveHeader = rememberUpdatedState(activeHeader)
+                                        var retainedHeader by
+                                            remember(key) { mutableStateOf(pageHeader(key)) }
+                                        SideEffect {
+                                            if (key == active) retainedHeader = latestActiveHeader.value
+                                        }
                                         val spec =
-                                            if (key == active) activeHeader else pageHeader(key)
+                                            if (key == active) latestActiveHeader.value
+                                            else retainedHeader
+                                        val pageBackground: @Composable () -> Unit =
+                                            remember(key, renderPageBackground) {
+                                                { renderPageBackground(key) }
+                                            }
                                         val animation = LocalNavAnimatedContentScope.current
                                         entry(key).animation = animation
                                         CompositionLocalProvider(
+                                            LocalMusicPageActive provides (key == active),
                                             LocalMusicAnimatedScope provides animation,
                                             LocalNativeMusicEntry provides entry(key),
                                             LocalMusicDark provides spec.dark,
@@ -515,15 +568,11 @@ internal actual fun MusicNavigationHost(
                                             LocalMusicSearchFocused provides
                                                 (key == Routes.Search && searchFocused),
                                             LocalMusicSearchFocusChange provides
-                                                { focused ->
-                                                    if (active == Routes.Search)
-                                                        searchEditing = focused
-                                                },
-                                            LocalMusicSearchQuery provides searchQuery.text,
-                                            LocalNativeMusicBackground provides
-                                                {
-                                                    background(key)
-                                                },
+                                                if (key == Routes.Search) searchFocusChange
+                                                else NoopSearchFocusChange,
+                                            LocalMusicSearchQuery provides
+                                                if (key == Routes.Search) searchQuery.text else "",
+                                            LocalNativeMusicBackground provides pageBackground,
                                             LocalNativeMusicBottom provides
                                                 (WindowInsets.navigationBars
                                                     .asPaddingValues()
@@ -552,7 +601,7 @@ internal actual fun MusicNavigationHost(
                                                             isDestination = true,
                                                         )
                                                     ),
-                                                sampledContent = { background(key) },
+                                                sampledContent = { renderPageBackground(key) },
                                                 overlayContent = {
                                                     BoxWithConstraints(
                                                         Modifier.fillMaxSize()
@@ -566,7 +615,7 @@ internal actual fun MusicNavigationHost(
                                                             LocalMusicGridColumns provides
                                                                 gridColumns
                                                         ) {
-                                                            content(key)
+                                                            renderPageContent(key)
                                                             GlasmioPageTitle(key)
                                                         }
                                                     }

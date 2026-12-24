@@ -42,7 +42,7 @@ internal fun MusicShelf(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(items, key = { it.id }) { item ->
+        items(items, key = { it.id }, contentType = { "music-shelf-item" }) { item ->
             AlbumTile(
                 artworkState = artworkState,
                 loadArtwork = loadArtwork,

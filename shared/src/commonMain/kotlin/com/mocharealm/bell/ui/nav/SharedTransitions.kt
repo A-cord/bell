@@ -243,9 +243,19 @@ internal fun musicSharedContainer(
     isDestination: Boolean = false,
 ): Modifier {
     if (key == null) return Modifier
+    val navigation = LocalArtworkNavigation.current
+    // Only the tapped source and the destination need shared-bounds tracking. Registering every
+    // album tile in SharedTransitionLayout makes ordinary grid/list scrolling pay transition
+    // bookkeeping and coordinate updates for artwork that cannot participate in this transition.
+    val isTransitionParticipant by
+        remember(navigation, key, isDestination) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                isDestination || navigation?.origin?.token == key
+            }
+        }
+    if (!isTransitionParticipant) return Modifier
     val scope = LocalMusicSharedScope.current ?: return Modifier
     val animated = LocalMusicAnimatedScope.current ?: return Modifier
-    val navigation = LocalArtworkNavigation.current
     val geometry =
         remember(navigation, key) {
             navigation?.containers?.getOrPut(key) { MusicContainerGeometry() }

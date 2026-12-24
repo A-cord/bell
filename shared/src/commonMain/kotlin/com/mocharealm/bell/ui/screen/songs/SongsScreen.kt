@@ -66,7 +66,11 @@ internal fun SongsScreen(
             )
         },
     ) {
-        itemsIndexed(songs, key = { _, it -> it.id }) { index, item ->
+        itemsIndexed(
+            songs,
+            key = { _, item -> item.id },
+            contentType = { _, _ -> "music-track-row" },
+        ) { index, item ->
             MusicTrackRow(
                 artworkState = state.artwork,
                 loadArtwork = actions.loadArtwork,

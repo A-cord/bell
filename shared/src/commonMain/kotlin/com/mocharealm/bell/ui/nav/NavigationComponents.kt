@@ -3,11 +3,16 @@ package com.mocharealm.bell.ui.nav
 
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.ui.composables.MusicHeader
 import com.mocharealm.bell.ui.screen.search.SearchViewModel
+
+/** Whether a retained navigation entry is the foreground page. Hidden pages keep their state
+ * but pause high-churn collectors until they become visible again. */
+internal val LocalMusicPageActive = staticCompositionLocalOf { true }
 
 @Composable
 internal expect fun MusicNavigationHost(
@@ -38,6 +43,7 @@ expect fun MusicPage(
     scrollToTopKey: Any? = null,
     alwaysShowTopBarTitle: Boolean = false,
     backgroundColor: Color? = null,
+    topBarBlurEnabled: Boolean = false,
     content: LazyListScope.() -> Unit,
 )
 
