@@ -31,8 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -161,7 +162,25 @@ actual fun MusicPage(
                                             scaleY = scaleX
                                             transformOrigin = TransformOrigin(0f, .5f)
                                         }
-                                        .blur(6.dp * collapse.value)
+                                        // Read collapse from the graphics-layer block rather than
+                                        // composition. Modifier.blur(radius) reads the animated
+                                        // state while composing MusicPage, which invalidates the
+                                        // page and its LazyColumn on every scroll/collapse frame.
+                                        // Keeping the exact same 6dp * progress blur in the layer
+                                        // preserves its appearance while avoiding that recomposition.
+                                        .graphicsLayer {
+                                            val blurRadius = 6.dp.toPx() * collapse.value
+                                            shape = androidx.compose.ui.graphics.RectangleShape
+                                            clip = true
+                                            renderEffect =
+                                                if (blurRadius > 0f)
+                                                    BlurEffect(
+                                                        blurRadius,
+                                                        blurRadius,
+                                                        TileMode.Clamp,
+                                                    )
+                                                else null
+                                        }
                                         .offset(y = if (searchLanding) 0.dp else (-10).dp)
                                         .padding(
                                             horizontal =
