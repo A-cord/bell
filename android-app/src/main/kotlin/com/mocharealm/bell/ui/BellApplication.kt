@@ -106,12 +106,12 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
                 )
             }
             .memoryCache {
-                MemoryCache.Builder().maxSizePercent(context, 0.2).build()
+                MemoryCache.Builder().maxSizePercent(context, 0.28).build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("bell_image_cache").toOkioPath())
-                    .maxSizePercent(0.05)
+                    .maxSizePercent(0.10)
                     .build()
             }
             .build()
