@@ -67,29 +67,53 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
         // a good trade-off for scrolling smoothness. Fall back to the fastest mode only
         // when the current resolution has no usable match.
         val currentMode = currentDisplay.mode
-        val sameResolutionModes =
-            supportedModes.filter {
-                it.physicalWidth == currentMode.physicalWidth &&
-                    it.physicalHeight == currentMode.physicalHeight
+        // Use an explicit loop instead of collection comparator extensions. Android's
+        // platform-typed supportedModes has differed across Kotlin/AGP compiler versions,
+        // and the previous chained filter/ifEmpty/maxWithOrNull expression did not compile
+        // in the project's Android application compilation.
+        var targetMode: android.view.Display.Mode? = null
+
+        // First choose the fastest mode at the current resolution.
+        for (mode in supportedModes) {
+            if (mode.physicalWidth != currentMode.physicalWidth ||
+                mode.physicalHeight != currentMode.physicalHeight
+            ) continue
+
+            val selected = targetMode
+            if (selected == null ||
+                mode.refreshRate > selected.refreshRate ||
+                (mode.refreshRate == selected.refreshRate && mode.modeId > selected.modeId)
+            ) {
+                targetMode = mode
             }
-        val targetMode =
-            (sameResolutionModes.ifEmpty { supportedModes })
-                .maxWithOrNull(
-                    compareBy<android.view.Display.Mode> { it.refreshRate }
-                        .thenBy { it.modeId }
-                ) ?: return
-        if (targetMode.refreshRate <= 0f) return
+        }
+
+        // If no same-resolution mode was exposed, fall back to the fastest supported mode.
+        if (targetMode == null) {
+            for (mode in supportedModes) {
+                val selected = targetMode
+                if (selected == null ||
+                    mode.refreshRate > selected.refreshRate ||
+                    (mode.refreshRate == selected.refreshRate && mode.modeId > selected.modeId)
+                ) {
+                    targetMode = mode
+                }
+            }
+        }
+
+        val selectedMode = targetMode ?: return
+        if (selectedMode.refreshRate <= 0f) return
 
         val attributes = window.attributes
         val refreshRateChanged =
-            kotlin.math.abs(attributes.preferredRefreshRate - targetMode.refreshRate) >= 0.01f
-        val modeChanged = attributes.preferredDisplayModeId != targetMode.modeId
+            kotlin.math.abs(attributes.preferredRefreshRate - selectedMode.refreshRate) >= 0.01f
+        val modeChanged = attributes.preferredDisplayModeId != selectedMode.modeId
         if (!refreshRateChanged && !modeChanged) return
 
         // Set both hints: preferredRefreshRate expresses the desired cadence, while
         // preferredDisplayModeId selects the concrete supported mode when Android allows it.
-        attributes.preferredRefreshRate = targetMode.refreshRate
-        attributes.preferredDisplayModeId = targetMode.modeId
+        attributes.preferredRefreshRate = selectedMode.refreshRate
+        attributes.preferredDisplayModeId = selectedMode.modeId
         window.attributes = attributes
     }
 
