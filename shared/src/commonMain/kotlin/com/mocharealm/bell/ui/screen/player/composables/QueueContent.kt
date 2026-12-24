@@ -309,8 +309,14 @@ internal fun MusicPlayerQueue(
                     )
                 }
             fun LazyListScope.songs(from: Int, to: Int) {
-                items((from until to).toList(), key = { queueSongKey(state.queueKeys[it]) }) { index
-                    ->
+                // Use the LazyColumn count overload instead of allocating a temporary index list
+                // every time queue state or drag position causes this content to recompose.
+                items(
+                    count = (to - from).coerceAtLeast(0),
+                    key = { offset -> queueSongKey(state.queueKeys[from + offset]) },
+                    contentType = { "queue-row" },
+                ) { offset ->
+                    val index = from + offset
                     val item = state.queue[index]
                     val key = state.queueKeys[index]
                     if (!editable) {

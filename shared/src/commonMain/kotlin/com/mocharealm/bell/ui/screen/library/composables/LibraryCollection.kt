@@ -125,23 +125,23 @@ internal class LibraryCollection(
 internal const val RecentlyAddedLayoutPreference = "library.recentlyAdded.layout"
 
 @Composable
-internal fun libraryLayoutMenu(grid: Boolean, onGridChanged: (Boolean) -> Unit) =
-    listOf(
-        MusicMenuAction(
-            stringResource(Res.string.library_grid),
-            "square.grid.2x2",
-            selected = grid,
-        ) {
-            onGridChanged(true)
-        },
-        MusicMenuAction(
-            stringResource(Res.string.library_list),
-            "list.bullet",
-            selected = !grid,
-        ) {
-            onGridChanged(false)
-        },
-    )
+internal fun libraryLayoutMenu(
+    grid: Boolean,
+    onGridChanged: (Boolean) -> Unit,
+): List<MusicMenuAction> {
+    val gridLabel = stringResource(Res.string.library_grid)
+    val listLabel = stringResource(Res.string.library_list)
+    return remember(grid, onGridChanged, gridLabel, listLabel) {
+        listOf(
+            MusicMenuAction(gridLabel, "square.grid.2x2", selected = grid) {
+                onGridChanged(true)
+            },
+            MusicMenuAction(listLabel, "list.bullet", selected = !grid) {
+                onGridChanged(false)
+            },
+        )
+    }
+}
 
 internal fun LazyListScope.libraryCollectionGrid(
     items: List<Item>,

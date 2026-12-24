@@ -47,6 +47,29 @@ class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
             DeviceAudioPermissionBroker.finish(it)
         }
 
+    override fun onResume() {
+        super.onResume()
+        requestHighestSupportedRefreshRate()
+    }
+
+    /**
+     * Ask Android to schedule this window at the display's highest supported refresh rate.
+     * This is a window preference, not an animation change or a fixed-resolution display-mode
+     * request. The system may still apply its own battery, thermal, or user-setting policy.
+     */
+    private fun requestHighestSupportedRefreshRate() {
+        val targetRefreshRate =
+            display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: return
+        if (targetRefreshRate <= 0f) return
+
+        val attributes = window.attributes
+        if (kotlin.math.abs(attributes.preferredRefreshRate - targetRefreshRate) < 0.01f)
+            return
+
+        attributes.preferredRefreshRate = targetRefreshRate
+        window.attributes = attributes
+    }
+
     override fun onStop() {
         capturedVolumeKeys.clear()
         if (localNetworkGranted)

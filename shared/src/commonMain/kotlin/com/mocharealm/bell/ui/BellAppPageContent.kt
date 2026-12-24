@@ -46,7 +46,6 @@ import com.mocharealm.bell.ui.screen.library.composables.LibraryCollection
 import com.mocharealm.bell.ui.screen.library.composables.RecentlyAddedLayoutPreference
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.PlayerPanel
-import com.mocharealm.bell.ui.screen.player.PlayerState
 import com.mocharealm.bell.ui.screen.playlists.PlaylistsScreen
 import com.mocharealm.bell.ui.screen.search.SearchScreen
 import com.mocharealm.bell.ui.screen.settings.SettingsScreen
@@ -57,6 +56,13 @@ import com.mocharealm.bell.ui.screen.songs.SongsScreenState
 import com.mocharealm.bell.ui.utils.BellStrings
 import com.mocharealm.bell.ui.utils.DownloadedLibrary
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
+
+internal data class BellAppPagePlayerState(
+    val current: Item?,
+    val paused: Boolean,
+    val autoMix: Boolean,
+    val manualQueueCount: Int,
+)
 
 internal data class BellAppPageContext(
     val catalogState: LibraryFeatureState,
@@ -82,7 +88,7 @@ internal data class BellAppPageContext(
     val navigate: (String) -> Unit,
     val completeSettingsSelection: (String) -> Unit,
     val playerMotion: PlayerMotion,
-    val playerState: PlayerState,
+    val playerState: BellAppPagePlayerState,
 )
 
 @Composable
@@ -214,7 +220,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                             document = rawCreditsState.document,
                             loading = rawCreditsState.loading,
                             currentId = playerState.current?.id,
-                            paused = playerState.audio.paused,
+                            paused = playerState.paused,
                             artwork =
                                 catalogState.musicArtworkState(
                                     creditsFeatureState.artwork.sessionRevision,

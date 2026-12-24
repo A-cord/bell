@@ -95,7 +95,11 @@ internal fun PlayerLyricsPanel(
                     state = textLyricsList,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    itemsIndexed(lyric.lines) { index, row ->
+                    itemsIndexed(
+                        items = lyric.lines,
+                        key = { index, _ -> index },
+                        contentType = { _, _ -> "lyric-line" },
+                    ) { index, row ->
                         val (original, translation) = row
                         var rowBounds by remember {
                             mutableStateOf<Rect?>(null)

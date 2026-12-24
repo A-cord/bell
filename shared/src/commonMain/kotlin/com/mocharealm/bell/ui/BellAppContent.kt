@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,7 @@ import com.mocharealm.bell.ui.composables.LocalMusicDownloadProgress
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtworkBackdrop
 import com.mocharealm.bell.ui.composables.MusicLibraryDialog
+import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuSource
 import com.mocharealm.bell.ui.composables.MusicQueueNotice
 import com.mocharealm.bell.ui.composables.MusicSystemBars
@@ -135,7 +137,8 @@ internal fun BellAppContent(
     val displayLocaleTag = preferences["general.language"] ?: "system"
 
     val routeTitles =
-        (listOf(
+        remember(displayLocaleTag) {
+            (listOf(
                 Routes.Home,
                 Routes.Library,
                 Routes.Search,
@@ -193,7 +196,8 @@ internal fun BellAppContent(
                     Routes.settingsInfo(Routes.SettingsAudio, "spatial-audio"),
                     Routes.settingsInfo(Routes.SettingsAudio, "output"),
                 ))
-            .associateWith { routeTitle(it, displayLocaleTag) }
+                .associateWith { routeTitle(it, displayLocaleTag) }
+        }
 
     val menuStrings = rememberMenuStrings()
     val headerStrings =
@@ -237,22 +241,31 @@ internal fun BellAppContent(
                 Routes.DownloadedSongs to LibraryCollection(songs, allowsGrid = false),
             )
         }
-    val recentlyAddedMenu =
-        libraryLayoutMenu(clientPreferences[RecentlyAddedLayoutPreference] != "list") { grid ->
-            appFeatures.settingsActions.setPreference(
-                RecentlyAddedLayoutPreference,
-                if (grid) "grid" else "list",
-            )
+    val onRecentlyAddedLayoutChanged: (Boolean) -> Unit =
+        remember(appFeatures.settingsActions) {
+            { grid ->
+                appFeatures.settingsActions.setPreference(
+                    RecentlyAddedLayoutPreference,
+                    if (grid) "grid" else "list",
+                )
+            }
         }
+    val recentlyAddedMenu =
+        libraryLayoutMenu(
+            clientPreferences[RecentlyAddedLayoutPreference] != "list",
+            onRecentlyAddedLayoutChanged,
+        )
     val collectionMenus =
-        collections.mapValues { (_, collection) -> collection.menu() } +
-            (Routes.Recent to recentlyAddedMenu)
+        remember(collections, recentlyAddedMenu) {
+            collections.mapValues { (_, collection) -> collection.menu() } +
+                (Routes.Recent to recentlyAddedMenu)
+        }
     val navigator = remember { NavigationViewModel(initialRoute) }
     val scope = rememberCoroutineScope()
     val navigation by navigator.state.collectAsState()
     val tab = navigation.tab.value
     val route = navigation.route
-    val backStack = navigation.backStack.map { it.value }
+    val backStack = remember(navigation.backStack) { navigation.backStack.map { it.value } }
     val loginViewModel = appFeatures.login
     val libraryScreenState by appFeatures.libraryState.collectAsState()
     val catalogState by appFeatures.catalogState.collectAsState()
@@ -275,6 +288,23 @@ internal fun BellAppContent(
     val homeViewModel = appFeatures.home
     val playerViewModel = appFeatures.player
     val playerFeatureState by playerViewModel.state.collectAsState()
+    // The mini-player gets the live snapshot locally; retained pages only observe page-relevant
+    // fields so the playback clock does not invalidate every navigation entry.
+    val latestPlayerFeatureState = rememberUpdatedState(playerFeatureState)
+    val pagePlayerState =
+        remember(
+            playerFeatureState.current,
+            playerFeatureState.audio.paused,
+            playerFeatureState.autoMix,
+            playerFeatureState.manualQueueCount,
+        ) {
+            BellAppPagePlayerState(
+                current = playerFeatureState.current,
+                paused = playerFeatureState.audio.paused,
+                autoMix = playerFeatureState.autoMix,
+                manualQueueCount = playerFeatureState.manualQueueCount,
+            )
+        }
     var listeningSheet by remember(session) { mutableStateOf(false) }
     val albumViewModel = appFeatures.album
     val creditsViewModel = appFeatures.credits
@@ -388,11 +418,39 @@ internal fun BellAppContent(
                     }
             }
         }
-    fun navigate(next: String) {
-        creditsViewModel.accept(CreditsIntent.Close)
-        navigator.accept(NavigationIntent.Navigate(next))
-        albumViewModel.accept(AlbumIntent.Close)
-    }
+    val navigate: (String) -> Unit =
+        remember(navigator, creditsViewModel, albumViewModel) {
+            { next ->
+                creditsViewModel.accept(CreditsIntent.Close)
+                navigator.accept(NavigationIntent.Navigate(next))
+                albumViewModel.accept(AlbumIntent.Close)
+            }
+        }
+    val completeSettingsSelection: (String) -> Unit =
+        remember(navigator) {
+            { target -> navigator.accept(NavigationIntent.PopTo(target)) }
+        }
+    val onNavigationBack: (String) -> Unit =
+        remember(navigator, creditsViewModel, creditsSnapshots, appFeatures.credits) {
+            { key ->
+                if (!key.startsWith("credits:")) {
+                    creditsViewModel.accept(CreditsIntent.Close)
+                }
+                navigator.accept(NavigationIntent.Back)
+                if (key.startsWith("credits:")) {
+                    creditsSnapshots[RouteKey(key)]?.item?.let(appFeatures.credits::open)
+                }
+            }
+        }
+    val onNavigationTab: (String) -> Unit =
+        remember(navigator, creditsViewModel, albumViewModel) {
+            { target ->
+                creditsViewModel.accept(CreditsIntent.Close)
+                navigator.accept(NavigationIntent.SelectTab(target))
+                albumViewModel.accept(AlbumIntent.Close)
+            }
+        }
+    val onNavigationSearch: () -> Unit = remember(navigate) { { navigate(Routes.Search) } }
     val share = rememberMusicSharer()
     val searchMenuState =
         remember(session, libraryPreferences, catalogState, downloadState) {
@@ -407,6 +465,73 @@ internal fun BellAppContent(
     val albumTracksById =
         remember(catalogState.songs) {
             lazy { catalogState.songs.groupBy { it.albumId } }
+        }
+    // This is a static CompositionLocal. Keep its provider value stable across playback ticks,
+    // otherwise every consumer page is invalidated even though its menu inputs did not change.
+    val searchResultMenu: @Composable (Item) -> List<MusicMenuAction> =
+        remember(
+            menuStrings,
+            searchMenuState,
+            searchMenuActions,
+            searchViewModel,
+            albumTracksById,
+            share,
+            session,
+        ) {
+            { item ->
+                when (item.type) {
+                    "Audio" ->
+                        songMenu(
+                            menuStrings,
+                            searchMenuState,
+                            searchMenuActions,
+                            item,
+                            share,
+                        )
+                    "MusicAlbum" -> {
+                        val cached = albumTracksById.value[item.id].orEmpty()
+                        val tracks by
+                            produceState(cached, session, item.id, cached) {
+                                value = cached.ifEmpty {
+                                    searchViewModel.loadAlbumTracks(item.id)
+                                }
+                            }
+                        collectionMenu(
+                            menuStrings,
+                            searchMenuState,
+                            searchMenuActions,
+                            item,
+                            remember(tracks) {
+                                tracks.sortedWith(
+                                    compareBy<Item> { (it.discNumber ?: 1).coerceAtLeast(1) }
+                                        .thenBy { it.number ?: Int.MAX_VALUE }
+                                )
+                            },
+                            share,
+                        )
+                    }
+                    "MusicArtist" ->
+                        artistDetailMenu(
+                            menuStrings,
+                            searchMenuState,
+                            searchMenuActions,
+                            item,
+                            share,
+                        )
+                    else -> emptyList()
+                }
+            }
+        }
+    val loadPlayerArtwork = remember(playerViewModel) { playerViewModel::loadArtwork }
+    val playerOverlayActions =
+        remember(appFeatures.libraryMenuActions, appFeatures.libraryDialogActions, share) {
+            BellPlayerOverlayActions(
+                libraryMenu = appFeatures.libraryMenuActions,
+                share = share,
+                addSongsToQueue = {
+                    appFeatures.libraryDialogActions.show(LibraryDialog.AddToQueue)
+                },
+            )
         }
     val miniOfflineOnly = LocalMusicOffline.current && playerFeatureState.remote == null
     MusicSystemBars(
@@ -425,52 +550,7 @@ internal fun BellAppContent(
                     LocalMusicPlayerBackdropHost provides playerBackdrop,
                     LocalArtworkNavigation provides artworkNavigation,
                     LocalPlayerMotion provides playerMotion,
-                    LocalSearchResultMenu provides
-                        { item ->
-                            when (item.type) {
-                                "Audio" ->
-                                    songMenu(
-                                        menuStrings,
-                                        searchMenuState,
-                                        searchMenuActions,
-                                        item,
-                                        share,
-                                    )
-                                "MusicAlbum" -> {
-                                    val cached = albumTracksById.value[item.id].orEmpty()
-                                    val tracks by
-                                        produceState(cached, session, item.id, cached) {
-                                            value = cached.ifEmpty {
-                                                searchViewModel.loadAlbumTracks(item.id)
-                                            }
-                                        }
-                                    collectionMenu(
-                                        menuStrings,
-                                        searchMenuState,
-                                        searchMenuActions,
-                                        item,
-                                        remember(tracks) {
-                                            tracks.sortedWith(
-                                                compareBy<Item> {
-                                                        (it.discNumber ?: 1).coerceAtLeast(1)
-                                                    }
-                                                    .thenBy { it.number ?: Int.MAX_VALUE }
-                                            )
-                                        },
-                                        share,
-                                    )
-                                }
-                                "MusicArtist" ->
-                                    artistDetailMenu(
-                                        menuStrings,
-                                        searchMenuState,
-                                        searchMenuActions,
-                                        item,
-                                        share,
-                                    )
-                                else -> emptyList()
-                            }
-                        },
+                    LocalSearchResultMenu provides searchResultMenu,
                 ) {
                     MusicMenuSource {
                         BoxWithConstraints(
@@ -488,7 +568,7 @@ internal fun BellAppContent(
                                 maxWidth,
                                 maxHeight,
                                 miniOfflineOnly,
-                                playerViewModel::loadArtwork,
+                                loadPlayerArtwork,
                             )
                             Box(
                                 Modifier.fillMaxSize()
@@ -512,34 +592,59 @@ internal fun BellAppContent(
                                     }
                             ) {
                                 val pageContext =
-                                    BellAppPageContext(
-                                        catalogState = catalogState,
-                                        downloadState = downloadState,
-                                        downloadedLibrary = downloadedLibrary,
-                                        session = session,
-                                        libraryPreferences = libraryPreferences,
-                                        pageKey = pageKey,
-                                        route = route,
-                                        detailOwners = detailOwners,
-                                        creditsSnapshots = creditsSnapshots,
-                                        creditsState = creditsFeatureState,
-                                        appFeatures = appFeatures,
-                                        libraryScreenState = libraryScreenState,
-                                        libraryEditing = libraryEditing,
-                                        collections = collections,
-                                        albums = albums,
-                                        clientPreferences = clientPreferences,
-                                        displayLocaleTag = displayLocaleTag,
-                                        creditsDark = creditsDark,
-                                        menuStrings = menuStrings,
-                                        share = share,
-                                        navigate = ::navigate,
-                                        completeSettingsSelection = {
-                                            navigator.accept(NavigationIntent.PopTo(it))
-                                        },
-                                        playerMotion = playerMotion,
-                                        playerState = playerFeatureState,
-                                    )
+                                    remember(
+                                        catalogState,
+                                        downloadState,
+                                        downloadedLibrary,
+                                        session,
+                                        libraryPreferences,
+                                        pageKey,
+                                        route,
+                                        detailOwners,
+                                        creditsSnapshots,
+                                        creditsFeatureState,
+                                        appFeatures,
+                                        libraryScreenState,
+                                        libraryEditing,
+                                        collections,
+                                        albums,
+                                        clientPreferences,
+                                        displayLocaleTag,
+                                        creditsDark,
+                                        menuStrings,
+                                        share,
+                                        navigate,
+                                        completeSettingsSelection,
+                                        playerMotion,
+                                        pagePlayerState,
+                                    ) {
+                                        BellAppPageContext(
+                                            catalogState = catalogState,
+                                            downloadState = downloadState,
+                                            downloadedLibrary = downloadedLibrary,
+                                            session = session,
+                                            libraryPreferences = libraryPreferences,
+                                            pageKey = pageKey,
+                                            route = route,
+                                            detailOwners = detailOwners,
+                                            creditsSnapshots = creditsSnapshots,
+                                            creditsState = creditsFeatureState,
+                                            appFeatures = appFeatures,
+                                            libraryScreenState = libraryScreenState,
+                                            libraryEditing = libraryEditing,
+                                            collections = collections,
+                                            albums = albums,
+                                            clientPreferences = clientPreferences,
+                                            displayLocaleTag = displayLocaleTag,
+                                            creditsDark = creditsDark,
+                                            menuStrings = menuStrings,
+                                            share = share,
+                                            navigate = navigate,
+                                            completeSettingsSelection = completeSettingsSelection,
+                                            playerMotion = playerMotion,
+                                            playerState = pagePlayerState,
+                                        )
+                                    }
                                 val mixTitles =
                                     detailOwners
                                         .mapNotNull { (detailKey, owner) ->
@@ -551,172 +656,232 @@ internal fun BellAppContent(
                                         }
                                         .toMap()
                                 val headerContext =
-                                    BellAppHeaderContext(
-                                        catalogState = catalogState,
-                                        downloadState = downloadState,
-                                        downloadedLibrary = downloadedLibrary,
-                                        session = session,
-                                        libraryPreferences = libraryPreferences,
-                                        detailOwners = detailOwners,
-                                        creditsSnapshots = creditsSnapshots,
-                                        routeTitles = routeTitles,
-                                        mixTitles = mixTitles,
-                                        collectionMenus = collectionMenus,
-                                        libraryEditing = libraryEditing,
-                                        appFeatures = appFeatures,
-                                        menuStrings = menuStrings,
-                                        share = share,
-                                        navigate = ::navigate,
-                                        displayLocaleTag = displayLocaleTag,
-                                        creditsDark = creditsDark,
-                                        strings = headerStrings,
-                                    )
-                                MusicNavigationHost(
-                                    route = pageKey,
-                                    backStack = backStack,
-                                    selectedTab = tab,
-                                    searchModel = searchViewModel,
-                                    header = { key -> BellAppHeader(key, headerContext) },
-                                    onBack = { key ->
-                                        if (!key.startsWith("credits:")) {
-                                            creditsViewModel.accept(CreditsIntent.Close)
-                                        }
-                                        navigator.accept(NavigationIntent.Back)
-                                        if (key.startsWith("credits:")) {
-                                            creditsSnapshots[RouteKey(key)]
-                                                ?.item
-                                                ?.let(appFeatures.credits::open)
-                                        }
-                                    },
-                                    onTab = {
-                                        creditsViewModel.accept(CreditsIntent.Close)
-                                        navigator.accept(NavigationIntent.SelectTab(it))
-                                        albumViewModel.accept(AlbumIntent.Close)
-                                    },
-                                    onSearch = { navigate(Routes.Search) },
-                                    background = { key ->
-                                        val detail = detailOwners[RouteKey(key)]?.state?.value
-                                        val detailAlbum = detail?.album
-                                        val albumColor =
-                                            if (key.startsWith("album:")) {
-                                                artworkNavigation.origins[
-                                                        key.removePrefix("album:")
-                                                            .removeSuffix(":offline")]
-                                                    ?.backgroundColor
-                                            } else null
-                                        CompositionLocalProvider(
-                                            LocalMusicOffline provides (detail?.offline ?: false)
-                                        ) {
-                                            if (key.startsWith("credits:"))
-                                                Box(
-                                                    Modifier.fillMaxSize()
-                                                        .background(
+                                    remember(
+                                        catalogState,
+                                        downloadState,
+                                        downloadedLibrary,
+                                        session,
+                                        libraryPreferences,
+                                        detailOwners,
+                                        creditsSnapshots,
+                                        routeTitles,
+                                        mixTitles,
+                                        collectionMenus,
+                                        libraryEditing,
+                                        appFeatures,
+                                        menuStrings,
+                                        share,
+                                        navigate,
+                                        displayLocaleTag,
+                                        creditsDark,
+                                        headerStrings,
+                                    ) {
+                                        BellAppHeaderContext(
+                                            catalogState = catalogState,
+                                            downloadState = downloadState,
+                                            downloadedLibrary = downloadedLibrary,
+                                            session = session,
+                                            libraryPreferences = libraryPreferences,
+                                            detailOwners = detailOwners,
+                                            creditsSnapshots = creditsSnapshots,
+                                            routeTitles = routeTitles,
+                                            mixTitles = mixTitles,
+                                            collectionMenus = collectionMenus,
+                                            libraryEditing = libraryEditing,
+                                            appFeatures = appFeatures,
+                                            menuStrings = menuStrings,
+                                            share = share,
+                                            navigate = navigate,
+                                            displayLocaleTag = displayLocaleTag,
+                                            creditsDark = creditsDark,
+                                            strings = headerStrings,
+                                        )
+                                    }
+                                val headerContent = remember(headerContext) {
+                                    { key: String -> BellAppHeader(key, headerContext) }
+                                }
+                                val backgroundContent: @Composable (String) -> Unit =
+                                    remember(
+                                        detailOwners,
+                                        artworkNavigation,
+                                        creditsDark,
+                                        albumDetailState,
+                                        albumViewModel,
+                                        libraryActions,
+                                    ) {
+                                        { key ->
+                                            val detail = detailOwners[RouteKey(key)]?.state?.value
+                                            val detailAlbum = detail?.album
+                                            val albumColor =
+                                                if (key.startsWith("album:")) {
+                                                    artworkNavigation.origins[
+                                                            key.removePrefix("album:")
+                                                                .removeSuffix(":offline")
+                                                        ]?.backgroundColor
+                                                } else null
+                                            CompositionLocalProvider(
+                                                LocalMusicOffline provides
+                                                    (detail?.offline ?: false)
+                                            ) {
+                                                if (key.startsWith("credits:"))
+                                                    Box(
+                                                        Modifier.fillMaxSize().background(
                                                             if (creditsDark) Color.Black
                                                             else Color(0xFFF2F2F7)
                                                         )
+                                                    )
+                                                else if (Routes.isFavoriteSongs(key))
+                                                    MusicArtworkBackdrop()
+                                                else if (albumColor != null)
+                                                    MusicArtworkBackdrop(
+                                                        albumColor,
+                                                        animateColorChanges = false,
+                                                    )
+                                                else if (
+                                                    key.startsWith("album:") && detailAlbum != null
                                                 )
-                                            else if (Routes.isFavoriteSongs(key))
-                                                MusicArtworkBackdrop()
-                                            else if (albumColor != null)
-                                                MusicArtworkBackdrop(
-                                                    albumColor,
-                                                    animateColorChanges = false,
-                                                )
-                                            else if (
-                                                key.startsWith("album:") && detailAlbum != null
-                                            )
-                                                AmbientArtwork(
-                                                    albumViewModel.state
-                                                        .collectAsState()
-                                                        .value
-                                                        .artwork,
-                                                    detailAlbum,
-                                                    detail.offline,
-                                                    libraryActions.loadArtwork,
-                                                    albumViewModel::loadArtworkPixels,
-                                                    animateColorChanges = false,
-                                                )
-                                            else if (key.startsWith("album:"))
-                                                MusicArtworkBackdrop(animateColorChanges = false)
-                                            else
-                                                Box(
-                                                    Modifier.fillMaxSize()
-                                                        .background(
+                                                    AmbientArtwork(
+                                                        albumViewModel.state
+                                                            .collectAsState()
+                                                            .value.artwork,
+                                                        detailAlbum,
+                                                        detail.offline,
+                                                        libraryActions.loadArtwork,
+                                                        albumViewModel::loadArtworkPixels,
+                                                        animateColorChanges = false,
+                                                    )
+                                                else if (key.startsWith("album:"))
+                                                    MusicArtworkBackdrop(animateColorChanges = false)
+                                                else
+                                                    Box(
+                                                        Modifier.fillMaxSize().background(
                                                             if (creditsDark) Color.Black
                                                             else Color.White
                                                         )
-                                                )
-                                        }
-                                    },
-                                    miniPlayer = {
-                                        CompositionLocalProvider(
-                                            LocalPlayerArtworkRole provides PlayerArtworkRole.Mini,
-                                            LocalMusicOffline provides miniOfflineOnly,
-                                        ) {
-                                            MusicMiniPlayer(
-                                                state = playerFeatureState,
-                                                viewModel = playerViewModel,
-                                                trackMenu = { item ->
-                                                    songMenu(
-                                                        menuStrings,
-                                                        catalogState.libraryMenuState(
-                                                            session,
-                                                            libraryPreferences,
-                                                            catalogState,
-                                                            downloadState,
-                                                        ),
-                                                        appFeatures.libraryMenuActions,
-                                                        item,
-                                                        share,
-                                                        leavePlayer = {
-                                                            if (playerFeatureState.current != null)
-                                                                playerMotion.settle(true)
-                                                        },
-                                                        offlineOnly = miniOfflineOnly,
                                                     )
-                                                },
-                                                modifier =
-                                                    Modifier.onGloballyPositioned(
-                                                            playerMotion::updateMiniBounds
-                                                        )
-                                                        .bellUiTrace("MiniPlayer")
-                                                        .drawWithContent {
-                                                            if (playerMotion.showMiniTransitionContent)
-                                                                drawContent()
-                                                        }
-                                                        .then(
-                                                            if (playerFeatureState.current != null)
-                                                                Modifier.playerDrag(
-                                                                    playerMotion,
-                                                                    heightPx,
-                                                                    velocityThreshold,
-                                                                )
-                                                            else Modifier
-                                                        ),
-                                                transitionContent =
-                                                    Modifier.recordMiniPlayerContent(
-                                                        miniContentLayer
-                                                    ) {
-                                                        playerMotion.inProgress &&
-                                                            playerMotion.showMiniTransitionContent
-                                                    },
-                                                tabletMode = tabletMode,
-                                                onPanel = { panel ->
-                                                    playerViewModel.accept(
-                                                        PlayerIntent.SelectPanel(panel)
-                                                    )
-                                                    playerViewModel.accept(
-                                                        PlayerIntent.RevealControls
-                                                    )
-                                                    playerMotion.settle(true)
-                                                },
-                                            ) {
-                                                if (playerFeatureState.current != null)
-                                                    playerMotion.settle(true)
                                             }
                                         }
-                                    },
-                                    sidebar =
+                                    }
+                                val pageContent: @Composable (String) -> Unit =
+                                    remember(pageContext, composedDetailPages) {
+                                        { pageName ->
+                                            if (pageName.startsWith("album:")) {
+                                                // Navigation keeps the outgoing page composed during
+                                                // its exit.
+                                                DisposableEffect(composedDetailPages, pageName) {
+                                                    composedDetailPages[pageName] =
+                                                        (composedDetailPages[pageName] ?: 0) + 1
+                                                    onDispose {
+                                                        val remaining =
+                                                            composedDetailPages.getValue(pageName) - 1
+                                                        if (remaining == 0) {
+                                                            composedDetailPages.remove(pageName)
+                                                        } else {
+                                                            composedDetailPages[pageName] = remaining
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            BellAppPageContent(pageName, pageContext)
+                                        }
+                                    }
+                                val miniPlayerContent: @Composable () -> Unit =
+                                    remember(
+                                        latestPlayerFeatureState,
+                                        playerViewModel,
+                                        menuStrings,
+                                        searchMenuState,
+                                        appFeatures,
+                                        share,
+                                        playerMotion,
+                                        miniContentLayer,
+                                        miniOfflineOnly,
+                                        tabletMode,
+                                        heightPx,
+                                        velocityThreshold,
+                                    ) {
+                                        {
+                                            val miniState = latestPlayerFeatureState.value
+                                            CompositionLocalProvider(
+                                                LocalPlayerArtworkRole provides
+                                                    PlayerArtworkRole.Mini,
+                                                LocalMusicOffline provides miniOfflineOnly,
+                                            ) {
+                                                MusicMiniPlayer(
+                                                    state = miniState,
+                                                    viewModel = playerViewModel,
+                                                    trackMenu = { item ->
+                                                        songMenu(
+                                                            menuStrings,
+                                                            searchMenuState,
+                                                            appFeatures.libraryMenuActions,
+                                                            item,
+                                                            share,
+                                                            leavePlayer = {
+                                                                if (
+                                                                    latestPlayerFeatureState.value.current !=
+                                                                        null
+                                                                ) {
+                                                                    playerMotion.settle(true)
+                                                                }
+                                                            },
+                                                            offlineOnly = miniOfflineOnly,
+                                                        )
+                                                    },
+                                                    modifier =
+                                                        Modifier.onGloballyPositioned(
+                                                                playerMotion::updateMiniBounds
+                                                            )
+                                                            .bellUiTrace("MiniPlayer")
+                                                            .drawWithContent {
+                                                                if (
+                                                                    playerMotion.showMiniTransitionContent
+                                                                ) {
+                                                                    drawContent()
+                                                                }
+                                                            }
+                                                            .then(
+                                                                if (miniState.current != null)
+                                                                    Modifier.playerDrag(
+                                                                        playerMotion,
+                                                                        heightPx,
+                                                                        velocityThreshold,
+                                                                    )
+                                                                else Modifier
+                                                            ),
+                                                    transitionContent =
+                                                        Modifier.recordMiniPlayerContent(
+                                                            miniContentLayer
+                                                        ) {
+                                                            playerMotion.inProgress &&
+                                                                playerMotion.showMiniTransitionContent
+                                                        },
+                                                    tabletMode = tabletMode,
+                                                    onPanel = { panel ->
+                                                        playerViewModel.accept(
+                                                            PlayerIntent.SelectPanel(panel)
+                                                        )
+                                                        playerViewModel.accept(
+                                                            PlayerIntent.RevealControls
+                                                        )
+                                                        playerMotion.settle(true)
+                                                    },
+                                                ) {
+                                                    if (miniState.current != null)
+                                                        playerMotion.settle(true)
+                                                }
+                                            }
+                                        }
+                                    }
+                                val sidebar =
+                                    remember(
+                                        libraryPreferences.pins,
+                                        libraryPreferences.sections,
+                                        playerFeatureState.artwork,
+                                        libraryActions,
+                                        session,
+                                        catalogState.userImageTag,
+                                    ) {
                                         BellSidebar(
                                             pins = libraryPreferences.pins,
                                             sections = libraryPreferences.sections,
@@ -728,28 +893,22 @@ internal fun BellAppContent(
                                                     session,
                                                     catalogState.userImageTag,
                                                 ),
-                                            navigate = ::navigate,
-                                        ),
-                                    content = { key ->
-                                        if (key.startsWith("album:")) {
-                                            // Navigation keeps the outgoing page composed during
-                                            // its exit.
-                                            DisposableEffect(composedDetailPages, key) {
-                                                composedDetailPages[key] =
-                                                    (composedDetailPages[key] ?: 0) + 1
-                                                onDispose {
-                                                    val remaining =
-                                                        composedDetailPages.getValue(key) - 1
-                                                    if (remaining == 0) {
-                                                        composedDetailPages.remove(key)
-                                                    } else {
-                                                        composedDetailPages[key] = remaining
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        BellAppPageContent(key, pageContext)
-                                    },
+                                            navigate = navigate,
+                                        )
+                                    }
+                                MusicNavigationHost(
+                                    route = pageKey,
+                                    backStack = backStack,
+                                    selectedTab = tab,
+                                    searchModel = searchViewModel,
+                                    header = headerContent,
+                                    onBack = onNavigationBack,
+                                    onTab = onNavigationTab,
+                                    onSearch = onNavigationSearch,
+                                    background = backgroundContent,
+                                    miniPlayer = miniPlayerContent,
+                                    sidebar = sidebar,
+                                    content = pageContent,
                                 )
                             }
                             BellPlayerOverlay(
@@ -761,25 +920,10 @@ internal fun BellAppContent(
                                             playerFeatureState.artwork.sessionRevision,
                                         audio = playerFeatureState.audio,
                                         artwork = playerFeatureState.artwork,
-                                        menu =
-                                            catalogState.libraryMenuState(
-                                                session,
-                                                libraryPreferences,
-                                                catalogState,
-                                                downloadState,
-                                            ),
+                                        menu = searchMenuState,
                                         offlineOnly = miniOfflineOnly,
                                     ),
-                                actions =
-                                    BellPlayerOverlayActions(
-                                        libraryMenu = appFeatures.libraryMenuActions,
-                                        share = share,
-                                        addSongsToQueue = {
-                                            appFeatures.libraryDialogActions.show(
-                                                LibraryDialog.AddToQueue
-                                            )
-                                        },
-                                    ),
+                                actions = playerOverlayActions,
                                 strings = menuStrings,
                                 viewModel = playerViewModel,
                                 motion = playerMotion,
