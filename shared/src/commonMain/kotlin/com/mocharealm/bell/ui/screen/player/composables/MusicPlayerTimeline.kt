@@ -45,7 +45,7 @@ internal fun MusicPlayerTimeline(
     buffering: Boolean,
     seek: Float?,
     change: (Float) -> Unit,
-    finished: () -> Unit,
+    finished: (Float) -> Unit,
     seekEnabled: Boolean,
     remoteStatus: String?,
     singing: Boolean,

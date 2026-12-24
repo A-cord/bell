@@ -4,12 +4,15 @@ package com.mocharealm.bell.data.network
 import android.content.Context
 import android.net.Uri
 import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 
 /** Reads common embedded lyric frames without decoding or buffering the audio payload. */
-internal fun readEmbeddedAudioLyrics(context: Context, uri: Uri): String? =
-    runCatching {
+internal fun readEmbeddedAudioLyrics(context: Context, uri: Uri): String? {
+    val tagged = runCatching {
         context.contentResolver.openInputStream(uri)?.use { input ->
             val signature = input.readNBytes(4)
             when {
@@ -26,12 +29,160 @@ internal fun readEmbeddedAudioLyrics(context: Context, uri: Uri): String? =
                 }
                 signature.size == 4 && String(signature, StandardCharsets.ISO_8859_1) == "fLaC" ->
                     readFlacLyrics(input, signature)
+                signature.size == 4 && String(signature, StandardCharsets.ISO_8859_1) == "OggS" ->
+                    readOggLyrics(input, signature)
                 else -> null
             }
         }
     }.getOrNull()
+    return tagged?.takeIf(String::isNotBlank) ?: readMp4Lyrics(context, uri)
+}
 
 private const val MAX_TAG_BYTES = 8 * 1024 * 1024
+private const val MAX_MP4_METADATA_BYTES = 32 * 1024 * 1024
+
+/** Reads iTunes/MP4 lyrics without loading the audio payload into memory. */
+private fun readMp4Lyrics(context: Context, uri: Uri): String? = runCatching {
+    val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return@runCatching null
+    descriptor.use descriptorUse@ { pfd ->
+        FileInputStream(pfd.fileDescriptor).channel.use channelUse@ { channel ->
+            val fileSize = channel.size()
+            var offset = 0L
+            while (offset + 8L <= fileSize) {
+                val header = channel.readAt(offset, 8) ?: return@channelUse null
+                val size32 = header.unsignedInt(0) ?: return@channelUse null
+                val type = header.ascii(4, 4)
+                val headerSize: Long
+                val atomSize: Long
+                if (size32 == 1L) {
+                    val extended = channel.readAt(offset + 8L, 8) ?: return@channelUse null
+                    headerSize = 16L
+                    atomSize = extended.bigEndianLong(0) ?: return@channelUse null
+                } else {
+                    headerSize = 8L
+                    atomSize = if (size32 == 0L) fileSize - offset else size32
+                }
+                if (atomSize < headerSize || offset + atomSize > fileSize) return@channelUse null
+                if (type == "moov") {
+                    val payloadSize = atomSize - headerSize
+                    if (payloadSize > MAX_MP4_METADATA_BYTES) return@channelUse null
+                    val payload = channel.readAt(offset + headerSize, payloadSize.toInt())
+                        ?: return@channelUse null
+                    return@channelUse parseMp4Container(payload, 0, payload.size, depth = 0)
+                }
+                offset += atomSize
+            }
+            null
+        }
+    }
+}.getOrNull()
+
+private fun parseMp4Container(data: ByteArray, start: Int, end: Int, depth: Int): String? {
+    if (depth > 8) return null
+    var offset = start
+    while (offset + 8 <= end) {
+        val size32 = data.unsignedInt(offset) ?: return null
+        val type = data.ascii(offset + 4, 4)
+        var headerSize = 8
+        val atomSize = when (size32) {
+            0L -> (end - offset).toLong()
+            1L -> {
+                if (offset + 16 > end) return null
+                headerSize = 16
+                data.bigEndianLong(offset + 8) ?: return null
+            }
+            else -> size32
+        }
+        if (atomSize < headerSize || atomSize > (end - offset).toLong()) return null
+        val contentStart = offset + headerSize
+        val atomEnd = (offset + atomSize).toInt()
+        when (type) {
+            "©lyr" -> readMp4ItemLyrics(data, contentStart, atomEnd)?.let { return it }
+            "----" -> readMp4FreeformLyrics(data, contentStart, atomEnd)?.let { return it }
+            "ID32" -> {
+                val id3 = data.copyOfRange(contentStart, atomEnd)
+                parseId3Lyrics(id3)?.let { return it }
+            }
+            "meta" -> {
+                // meta is a FullBox: its four version/flags bytes precede child atoms.
+                parseMp4Container(data, (contentStart + 4).coerceAtMost(atomEnd), atomEnd, depth + 1)
+                    ?.let { return it }
+            }
+            "moov", "udta", "ilst" ->
+                parseMp4Container(data, contentStart, atomEnd, depth + 1)?.let { return it }
+        }
+        offset = atomEnd
+    }
+    return null
+}
+
+private fun readMp4ItemLyrics(data: ByteArray, start: Int, end: Int): String? {
+    var offset = start
+    while (offset + 8 <= end) {
+        val size = data.unsignedInt(offset) ?: return null
+        val type = data.ascii(offset + 4, 4)
+        if (size < 8L || size > (end - offset).toLong()) return null
+        val atomEnd = offset + size.toInt()
+        if (type == "data" && atomEnd - (offset + 16) > 0) {
+            decodeMp4Text(data, offset + 16, atomEnd)?.takeIf(String::isNotBlank)?.let { return it }
+        }
+        offset = atomEnd
+    }
+    return null
+}
+
+private fun readMp4FreeformLyrics(data: ByteArray, start: Int, end: Int): String? {
+    var offset = start
+    var name: String? = null
+    var lyrics: String? = null
+    while (offset + 8 <= end) {
+        val size = data.unsignedInt(offset) ?: return null
+        val type = data.ascii(offset + 4, 4)
+        if (size < 8L || size > (end - offset).toLong()) return null
+        val atomEnd = offset + size.toInt()
+        when (type) {
+            "name" -> name = decodeMp4Text(data, offset + 12, atomEnd)
+            "data" -> lyrics = decodeMp4Text(data, offset + 16, atomEnd)
+        }
+        offset = atomEnd
+    }
+    return lyrics?.takeIf {
+        name.equals("LYRICS", ignoreCase = true) || name.equals("UNSYNCEDLYRICS", ignoreCase = true)
+    }
+}
+
+private fun decodeMp4Text(data: ByteArray, start: Int, end: Int): String? {
+    if (start < 0 || end > data.size || start >= end) return null
+    return String(data, start, end - start, StandardCharsets.UTF_8)
+        .trim('\u0000', '\uFEFF', '\n', '\r', ' ')
+        .takeIf(String::isNotBlank)
+}
+
+private fun FileChannel.readAt(position: Long, count: Int): ByteArray? {
+    if (count < 0 || count > MAX_MP4_METADATA_BYTES) return null
+    val buffer = ByteBuffer.allocate(count)
+    var current = position
+    while (buffer.hasRemaining()) {
+        val read = read(buffer, current)
+        if (read <= 0) return null
+        current += read
+    }
+    return buffer.array()
+}
+
+private fun ByteArray.unsignedInt(offset: Int): Long? =
+    if (offset < 0 || offset + 4 > size) null
+    else ((this[offset].toLong() and 0xff) shl 24) or
+        ((this[offset + 1].toLong() and 0xff) shl 16) or
+        ((this[offset + 2].toLong() and 0xff) shl 8) or
+        (this[offset + 3].toLong() and 0xff)
+
+private fun ByteArray.bigEndianLong(offset: Int): Long? {
+    if (offset < 0 || offset + 8 > size) return null
+    var value = 0L
+    repeat(8) { index -> value = (value shl 8) or (this[offset + index].toLong() and 0xff) }
+    return value.takeIf { it >= 0 }
+}
 
 private fun parseId3Lyrics(data: ByteArray): String? {
     if (data.size < 10 || data.ascii(0, 3) != "ID3") return null
@@ -142,6 +293,94 @@ private fun readFlacLyrics(input: java.io.InputStream, signature: ByteArray): St
             parseFlacLyrics(metadata.toByteArray())?.let { return it }
         }
         if ((header[0].toInt() and 0x80) != 0) break
+    }
+    return null
+}
+
+/** Extracts Vorbis/Opus comment packets from Ogg pages without decoding audio frames. */
+private fun readOggLyrics(input: java.io.InputStream, signature: ByteArray): String? {
+    val bytes = ByteArrayOutputStream().apply {
+        write(signature)
+        val buffer = ByteArray(8192)
+        var total = signature.size
+        val maxOggMetadata = 2 * 1024 * 1024
+        while (total < maxOggMetadata) {
+            val count = input.read(buffer, 0, minOf(buffer.size, maxOggMetadata - total))
+            if (count < 0) break
+            write(buffer, 0, count)
+            total += count
+        }
+    }.toByteArray()
+    var offset = 0
+    val packet = ByteArrayOutputStream()
+    while (offset + 27 <= bytes.size) {
+        if (bytes.ascii(offset, 4) != "OggS") {
+            val next = bytes.indexOfOggCapture(offset + 1)
+            if (next < 0) break
+            offset = next
+            continue
+        }
+        val segmentCount = bytes[offset + 26].toInt() and 0xff
+        val tableStart = offset + 27
+        val bodyStart = tableStart + segmentCount
+        if (bodyStart > bytes.size) break
+        var bodyOffset = bodyStart
+        var packetComplete = false
+        for (segment in 0 until segmentCount) {
+            val length = bytes[tableStart + segment].toInt() and 0xff
+            if (bodyOffset + length > bytes.size) return null
+            packet.write(bytes, bodyOffset, length)
+            bodyOffset += length
+            if (length < 255) {
+                packetComplete = true
+                val contents = packet.toByteArray()
+                val lyrics = parseOggCommentPacket(contents)
+                if (!lyrics.isNullOrBlank()) return lyrics
+                packet.reset()
+            }
+        }
+        // A packet spanning pages is kept in packet until a lacing value below 255 arrives.
+        if (!packetComplete && packet.size() > MAX_TAG_BYTES) return null
+        offset = bodyOffset
+    }
+    return null
+}
+
+private fun ByteArray.indexOfOggCapture(from: Int): Int {
+    var index = from.coerceAtLeast(0)
+    while (index + 4 <= size) {
+        if (ascii(index, 4) == "OggS") return index
+        index++
+    }
+    return -1
+}
+
+private fun parseOggCommentPacket(packet: ByteArray): String? {
+    val signatureSize = when {
+        packet.size >= 8 && packet.ascii(0, 8) == "OpusTags" -> 8
+        packet.size >= 7 && packet[0] == 3.toByte() && packet.ascii(1, 6) == "vorbis" -> 7
+        else -> return null
+    }
+    var offset = signatureSize
+    fun readLittleInt(): Int? {
+        if (offset + 4 > packet.size) return null
+        val value = packet.littleEndianInt(offset) ?: return null
+        offset += 4
+        return value.takeIf { it >= 0 }
+    }
+    val vendorLength = readLittleInt() ?: return null
+    if (offset.toLong() + vendorLength > packet.size) return null
+    offset += vendorLength
+    val count = (readLittleInt() ?: return null).coerceAtMost(20_000)
+    repeat(count) {
+        val length = readLittleInt() ?: return null
+        if (offset.toLong() + length > packet.size) return null
+        val entry = packet.decodeText(offset, offset + length, 3)
+        offset += length
+        val split = entry.indexOf('=')
+        if (split > 0 && entry.substring(0, split).uppercase() in
+            setOf("LYRICS", "UNSYNCEDLYRICS", "SYNCEDLYRICS")
+        ) return entry.substring(split + 1).takeIf(String::isNotBlank)
     }
     return null
 }

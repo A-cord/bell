@@ -351,10 +351,14 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
     private sealed interface Input {
         data class Drag(val progress: Float) : Input
 
-        data class Settle(val expanded: Boolean, val velocity: Float) : Input
+        data class Settle(
+            val expanded: Boolean,
+            val velocity: Float,
+            val dragProgress: Float?,
+        ) : Input
     }
 
-    private val input = Channel<Input>(Channel.UNLIMITED)
+    private val input = Channel<Input>(Channel.CONFLATED)
     private var settling: Job? = null
     private var fingerProgress = 0f
     private var dragOriginExpanded = false
@@ -454,13 +458,16 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
         scope.launch {
             for (event in input) when (event) {
                 is Input.Drag -> {
-                    settling?.cancelAndJoin()
+                    // snapTo supersedes the active Animatable mutation; do not wait for an
+                    // animation coroutine to finish before applying the newest finger sample.
+                    settling?.cancel()
                     settling = null
                     animation.snapTo(event.progress)
                 }
                 is Input.Settle -> {
                     settling?.cancelAndJoin()
                     settling = scope.launch {
+                        event.dragProgress?.let { animation.snapTo(it.coerceIn(0f, 1f)) }
                         val height = screenBounds.height.coerceAtLeast(1f)
                         animation.animateTo(
                             if (event.expanded) 1f else 0f,
@@ -481,7 +488,7 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
         }
     }
 
-    fun settle(value: Boolean, velocity: Float = 0f) {
+    fun settle(value: Boolean, velocity: Float = 0f, dragProgress: Float? = null) {
         traceBellUi({ if (value) "Bell.Player.Open.Request" else "Bell.Player.Close.Request" }) {}
         if (value && progress == 0f && !dragging) {
             openingGlassOffsets = miniGlassOffsets()
@@ -492,7 +499,7 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
         }
         expanded = value
         dragging = false
-        input.trySend(Input.Settle(value, velocity))
+        input.trySend(Input.Settle(value, velocity, dragProgress))
     }
 
     fun begin() {
@@ -510,7 +517,7 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
 
     fun drag(delta: Float, height: Float) {
         fingerProgress = (fingerProgress - delta / height.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        if (fingerProgress >= .18f) prepareGlassReturn()
+        if (fingerProgress >= .18f && returningToMiniAt != .18f) prepareGlassReturn()
         input.trySend(Input.Drag(fingerProgress))
     }
 
@@ -533,11 +540,12 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
                                 .coerceIn(.06f, .15f)
             },
             velocity,
+            fingerProgress,
         )
     }
 
     fun cancel() {
-        settle(expanded)
+        settle(expanded, dragProgress = fingerProgress)
     }
 }
 

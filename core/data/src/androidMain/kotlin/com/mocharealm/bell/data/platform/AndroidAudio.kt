@@ -30,7 +30,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -388,29 +387,39 @@ class AndroidAudio(
             if (paused) AudioEngine.pause() else AudioEngine.resume()
         }
 
-    override fun seek(positionMs: Long) = runBlocking { seekTo(positionMs) }
+    override fun seek(positionMs: Long) {
+        // Never block the caller (often the UI thread) while waiting for the native engine.
+        controlScope.launch { runCatching { seekTo(positionMs) } }
+    }
 
     override suspend fun seekTo(positionMs: Long) {
-        val expected = playGeneration.get()
-        lock.withLock {
-            if (expected != playGeneration.get() || !started) return@withLock
-            synchronized(transitionLock) {
-                acceptNativeTransition()
-                val source = activeSource
-                val target = boundedPosition(positionMs)
-                if (
-                    source != null &&
-                        !source.url.startsWith("file:") &&
-                        !source.url.startsWith("content:")
-                ) {
-                    check(playRemote(source, target, explicitlyPaused)) {
-                        "foundation.audio could not seek audio"
+        withContext(Dispatchers.IO) {
+            val expected = playGeneration.get()
+            lock.withLock {
+                if (expected != playGeneration.get() || !started) return@withLock
+                synchronized(transitionLock) {
+                    acceptNativeTransition()
+                    val source = activeSource
+                    val target = boundedPosition(positionMs)
+                    when {
+                        source == null -> AudioEngine.seekTo(target)
+                        source.url.startsWith("content:") || source.url.startsWith("file:") -> {
+                            // Both MediaStore and file sources expose random-access reads. Seek
+                            // in place to keep the decoder alive instead of reopening the source.
+                            AudioEngine.seekTo(target)
+                            lastSample = lastSample.copy(positionMs = target, durationMs = duration)
+                            nativePosition = -1
+                            lastAdvanceAt = monotonicMillis()
+                        }
+                        else -> {
+                            check(playRemote(source, target, explicitlyPaused)) {
+                                "foundation.audio could not seek audio"
+                            }
+                            lastSample = lastSample.copy(positionMs = target, durationMs = duration)
+                            nativePosition = -1
+                            lastAdvanceAt = monotonicMillis()
+                        }
                     }
-                    lastSample = lastSample.copy(positionMs = target, durationMs = duration)
-                    nativePosition = -1
-                    lastAdvanceAt = monotonicMillis()
-                } else {
-                    AudioEngine.seekTo(target)
                 }
             }
         }

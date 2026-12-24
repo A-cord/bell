@@ -4,6 +4,7 @@ package com.mocharealm.bell.ui.screen.album
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.PlaylistInfo
 import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import com.mocharealm.bell.domain.repository.SavedLibrary
@@ -126,6 +127,61 @@ class AlbumDetailStateHolder(
     suspend fun open(item: Item, offlineOnly: Boolean = false) {
         val request = ++requestId
         val session = requireNotNull(activeSession.value)
+
+        // Device catalog entries are already indexed by MediaStore. Avoid probing the
+        // server-oriented LocalMediaLibrary cache/disk path when opening local albums.
+        if (session.protocol == ServerProtocol.Device) {
+            val cached =
+                pages[session to item.id]?.takeIf { monotonicMillis() - it.at < 300_000 }
+            when (item.type) {
+                "MusicAlbum" -> {
+                    if (cached != null) {
+                        show(cached.album, cached.tracks)
+                        return
+                    }
+                    coroutineScope {
+                        val album =
+                            async { optional(item) { repositories.catalog.item(session, item.id) } }
+                        val tracks =
+                            async { repositories.catalog.items(session, "Audio", parent = item.id) }
+                        val resolvedAlbum = album.await()
+                        val resolvedTracks = tracks.await()
+                        if (request == requestId && activeSession.value == session) {
+                            if (pages.size >= 24) pages.remove(pages.keys.first())
+                            pages[session to item.id] =
+                                CachedPage(resolvedAlbum, resolvedTracks, monotonicMillis())
+                            show(resolvedAlbum, resolvedTracks)
+                        }
+                    }
+                    return
+                }
+                "MusicArtist" -> {
+                    coroutineScope {
+                        val tracks =
+                            async { repositories.catalog.items(session, "Audio", parent = item.id) }
+                        val albums = async {
+                            repositories.catalog.query(
+                                session, "MusicAlbum", "PremiereDate", true, 500,
+                                extra = mapOf("ArtistIds" to item.id),
+                            )
+                        }
+                        val songs = tracks.await()
+                        val artistAlbums = albums.await()
+                        if (request == requestId && activeSession.value == session) {
+                            if (pages.size >= 24) pages.remove(pages.keys.first())
+                            pages[session to item.id] = CachedPage(item, songs, monotonicMillis())
+                            show(item, songs, artistAlbums)
+                        }
+                    }
+                    return
+                }
+                else -> {
+                    if (request == requestId && activeSession.value == session) show(item)
+                    return
+                }
+            }
+        }
+
         if (offlineOnly) {
             val catalog = media.offlineLibrary(session) ?: SavedLibrary()
             val album = media.item(session, item.id) ?: item

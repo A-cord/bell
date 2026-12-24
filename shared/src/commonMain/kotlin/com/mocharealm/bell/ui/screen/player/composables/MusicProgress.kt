@@ -55,7 +55,7 @@ import org.jetbrains.compose.resources.stringResource
 fun MusicProgress(
     value: Float,
     change: (Float) -> Unit,
-    finished: () -> Unit,
+    finished: (Float) -> Unit,
     modifier: Modifier = Modifier,
     color: Color = Color.White.copy(alpha = .7f),
     track: Color = Color.White.copy(alpha = .2f),
@@ -110,19 +110,22 @@ fun MusicProgress(
                 if (seekEnabled)
                     setProgress {
                         onChange(it)
-                        onFinished()
+                        onFinished(it.coerceIn(0f, 1f))
                         true
                     }
             }
             .pointerInput(animateValueChanges, seekEnabled) {
                 if (!seekEnabled) return@pointerInput
                 awaitEachGesture {
-                    val first = awaitFirstDown(requireUnconsumed = true)
+                    val first = awaitFirstDown(requireUnconsumed = false)
                     first.consume()
+                    var latestFraction = (first.position.x / size.width).coerceIn(0f, 1f)
                     fun update(x: Float) {
-                        val fraction = (x / size.width).coerceIn(0f, 1f)
-                        if (animateValueChanges) touchValue = fraction
-                        onChange(fraction)
+                        latestFraction = (x / size.width).coerceIn(0f, 1f)
+                        // The timeline paints the finger position locally. Do not recompose the
+                        // whole player (and enqueue a seek) for every pointer sample.
+                        touchValue = latestFraction
+                        if (animateValueChanges) onChange(latestFraction)
                     }
                     if (animateValueChanges) touching = true
                     try {
@@ -135,11 +138,14 @@ fun MusicProgress(
                             update(pointer.position.x)
                             pressed = pointer.pressed
                         }
-                        onFinished()
+                        if (!animateValueChanges) onChange(latestFraction)
+                        onFinished(latestFraction)
                     } finally {
                         if (animateValueChanges) {
                             touching = false
                             completedGestures++
+                        } else {
+                            touchValue = null
                         }
                     }
                 }

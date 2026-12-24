@@ -43,7 +43,7 @@ internal fun PlayerControlOverlay(
     paused: Boolean,
     seek: Float?,
     onSeekChange: (Float) -> Unit,
-    onSeekFinished: () -> Unit,
+    onSeekFinished: (Float) -> Unit,
     seekEnabled: Boolean,
     remoteStatus: String?,
     singing: Boolean,
@@ -139,7 +139,7 @@ internal fun PlayerControlOverlay(
                     MusicProgress(
                         volume,
                         onVolumeChange,
-                        onRevealControls,
+                        { onRevealControls() },
                         Modifier.weight(1f),
                         color = Color.White.copy(alpha = .6f),
                         label = textVolume,

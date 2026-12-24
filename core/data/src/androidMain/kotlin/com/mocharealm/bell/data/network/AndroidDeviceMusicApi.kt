@@ -40,13 +40,13 @@ class AndroidDeviceMusicApi(
 ) : ServerApi by server {
     private val resolver = context.contentResolver
     private val deviceTracksLock = Any()
-    @Volatile private var cachedDeviceTracks: List<DeviceTrack>? = null
+    @Volatile private var cachedDeviceIndex: DeviceIndex? = null
     private val deviceLyricsCache =
         java.util.concurrent.ConcurrentHashMap<Long, LyricDocument>()
     private val deviceMusicObserver =
         object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                cachedDeviceTracks = null
+                cachedDeviceIndex = null
                 deviceLyricsCache.clear()
             }
         }
@@ -110,34 +110,42 @@ class AndroidDeviceMusicApi(
         search: String?,
         favorites: Boolean,
     ): List<Item> =
-        if (session.isDeviceLibrary()) {
-            val tracks = deviceTracks()
-            val filtered = tracks.filter { track ->
-                val parentMatches =
-                    when {
-                        parent.isNullOrBlank() -> true
-                        parent.startsWith(ALBUM_PREFIX) ->
-                            track.albumIdentifier == parent.removePrefix(ALBUM_PREFIX)
-                        parent.startsWith(ARTIST_PREFIX) -> {
-                            val artistKey = parent.removePrefix(ARTIST_PREFIX)
-                            track.artistKey == artistKey || track.albumArtistKey == artistKey
-                        }
-                        else -> true
-                    }
-                val textMatches =
-                    search.isNullOrBlank() ||
-                        track.title.contains(search, ignoreCase = true) ||
-                        track.album.contains(search, ignoreCase = true) ||
-                        track.artist.contains(search, ignoreCase = true)
-                parentMatches && textMatches
-            }
+        if (!session.isDeviceLibrary()) server.items(session, type, parent, search, favorites)
+        else {
+            val index = deviceIndex()
+            val term = search?.trim()?.takeIf(String::isNotEmpty)
             when (type) {
-                "Audio" -> filtered.map(DeviceTrack::toItem)
-                "MusicAlbum" -> albums(filtered)
-                "MusicArtist" -> artists(filtered)
+                "Audio" -> {
+                    val selectedTracks =
+                        when {
+                            parent.isNullOrBlank() -> index.tracks
+                            parent.startsWith(ALBUM_PREFIX) ->
+                                index.tracksByAlbum[parent.removePrefix(ALBUM_PREFIX)].orEmpty()
+                            parent.startsWith(ARTIST_PREFIX) ->
+                                index.tracksByArtist[parent.removePrefix(ARTIST_PREFIX)].orEmpty()
+                            else -> emptyList()
+                        }
+                    selectedTracks.asSequence()
+                        .filter { track ->
+                            term == null ||
+                                track.title.contains(term, ignoreCase = true) ||
+                                track.album.contains(term, ignoreCase = true) ||
+                                track.artist.contains(term, ignoreCase = true) ||
+                                track.albumArtist.contains(term, ignoreCase = true)
+                        }
+                        .map(DeviceTrack::toItem)
+                        .toList()
+                }
+                "MusicAlbum" -> index.albums.filter { album ->
+                    term == null || album.name.contains(term, ignoreCase = true) ||
+                        album.albumArtist.orEmpty().contains(term, ignoreCase = true)
+                }
+                "MusicArtist" -> index.artists.filter { artist ->
+                    term == null || artist.name.contains(term, ignoreCase = true)
+                }
                 else -> emptyList()
             }
-        } else server.items(session, type, parent, search, favorites)
+        }
 
     override suspend fun query(
         session: Session,
@@ -183,22 +191,18 @@ class AndroidDeviceMusicApi(
 
     override suspend fun byIds(session: Session, ids: List<String>): List<Item> =
         if (session.isDeviceLibrary()) {
-            val wanted = ids.toSet()
-            val tracks = deviceTracks()
-            val all =
-                tracks.map(DeviceTrack::toItem) + albums(tracks) + artists(tracks)
-            val found = all.associateBy(Item::id)
-            ids.mapNotNull(found::get).filter { it.id in wanted }
+            val found = deviceIndex().itemsById
+            ids.mapNotNull(found::get)
         } else server.byIds(session, ids)
 
     override suspend fun item(session: Session, id: String): Item =
         if (session.isDeviceLibrary()) {
-            byIds(session, listOf(id)).firstOrNull()
+            deviceIndex().itemsById[id]
                 ?: throw IllegalArgumentException("The selected song is no longer on this device.")
         } else server.item(session, id)
 
     override suspend fun artists(session: Session): List<Item> =
-        if (session.isDeviceLibrary()) artists(deviceTracks()) else server.artists(session)
+        if (session.isDeviceLibrary()) deviceIndex().artists else server.artists(session)
 
     override fun image(session: Session, item: Item, width: Int): String =
         if (session.isDeviceLibrary()) deviceArtwork(item).orEmpty()
@@ -218,14 +222,16 @@ class AndroidDeviceMusicApi(
         favorites: Boolean,
     ): List<Item> =
         if (session.isDeviceLibrary()) {
-            val tracks = deviceTracks()
-            val matched =
-                tracks.filter {
-                    it.title.contains(term, true) ||
-                        it.album.contains(term, true) ||
-                        it.artist.contains(term, true)
+            val normalized = term.trim()
+            deviceIndex().tracks.asSequence()
+                .filter {
+                    it.title.contains(normalized, true) ||
+                        it.album.contains(normalized, true) ||
+                        it.artist.contains(normalized, true) ||
+                        it.albumArtist.contains(normalized, true)
                 }
-            matched.map(DeviceTrack::toItem)
+                .map(DeviceTrack::toItem)
+                .toList()
         } else server.search(session, term, favorites)
 
     override suspend fun lyrics(session: Session, id: String): LyricDocument =
@@ -235,23 +241,14 @@ class AndroidDeviceMusicApi(
         val mediaId = id.removePrefix(SONG_PREFIX).toLongOrNull()
             ?: return@withContext LyricDocument()
         deviceLyricsCache[mediaId]?.let { return@withContext it }
-        val track = deviceTracks().firstOrNull { it.id == mediaId }
+        val track = deviceIndex().tracksById[mediaId]
             ?: return@withContext LyricDocument()
 
-        val sidecarLyrics = track.dataPath
-            ?.takeIf(String::isNotBlank)
-            ?.let { path ->
-                runCatching {
-                    val audioFile = java.io.File(path)
-                    val parent = audioFile.parentFile ?: return@runCatching null
-                    val lrc =
-                        java.io.File(parent, audioFile.nameWithoutExtension + ".lrc")
-                    if (lrc.isFile && lrc.canRead() && lrc.length() in 1L..MAX_LYRICS_BYTES)
-                        lrc.readText(Charsets.UTF_8)
-                    else null
-                }.getOrNull()
-            }
-
+        // .lrc files are not audio media. Access them through MediaStore.Files instead of DATA
+        // paths, which are not readable under Android scoped storage.
+        // On Android 13+ MediaStore.Files may deny non-audio sidecars even when audio
+        // permission is granted. Treat that as a missing sidecar and still inspect tags.
+        val sidecarLyrics = runCatching { readSidecarLyrics(track) }.getOrNull()
         val embeddedLyrics = if (sidecarLyrics.isNullOrBlank()) {
             readEmbeddedAudioLyrics(
                 context,
@@ -262,8 +259,71 @@ class AndroidDeviceMusicApi(
         val document =
             if (raw.isNullOrBlank()) LyricDocument()
             else LyricDocument(tracks = listOf(parsePlexLyrics(raw, null)))
-        deviceLyricsCache.putIfAbsent(mediaId, document) ?: document
+        if (document.tracks.any { it.lines.isNotEmpty() } || document.legacy.isNotEmpty())
+            deviceLyricsCache.putIfAbsent(mediaId, document) ?: document
+        else document
     }
+
+    private fun readSidecarLyrics(track: DeviceTrack): String? {
+        val displayName = track.displayName?.takeIf(String::isNotBlank) ?: return null
+        val stem = displayName.substringBeforeLast('.', displayName)
+        val names = linkedSetOf(
+            "$stem.lrc",
+            "$displayName.lrc",
+            "${track.title}.lrc",
+            "${track.artist} - ${track.title}.lrc",
+        ).map { it.lowercase() }
+        val placeholders = names.joinToString(",") { "?" }
+        val selection = buildString {
+            append("LOWER(${MediaStore.MediaColumns.DISPLAY_NAME}) IN ($placeholders)")
+            track.relativePath?.let { append(" AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?") }
+            append(" AND ${MediaStore.MediaColumns.SIZE} > 0")
+        }
+        val args = buildList {
+            addAll(names)
+            track.relativePath?.let(::add)
+        }.toTypedArray()
+        val filesUri = MediaStore.Files.getContentUri("external")
+        val cursor = resolver.query(
+            filesUri,
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.SIZE),
+            selection,
+            args,
+            null,
+        ) ?: return null
+        return cursor.use { result ->
+            val idColumn = result.getColumnIndex(MediaStore.MediaColumns._ID)
+            while (idColumn >= 0 && result.moveToNext()) {
+                val fileId = result.getLong(idColumn)
+                val uri = ContentUris.withAppendedId(filesUri, fileId)
+                readBoundedUtfText(uri)?.let { text ->
+                    if (text.isNotBlank()) return@use text
+                }
+            }
+            null
+        }
+    }
+
+    private fun readBoundedUtfText(uri: Uri): String? = runCatching {
+        resolver.openInputStream(uri)?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > MAX_LYRICS_BYTES) return@use null
+                output.write(buffer, 0, count)
+            }
+            val bytes = output.toByteArray()
+            when {
+                bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() ->
+                    String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+                bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() ->
+                    String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+                else -> String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+            }
+        }
+    }.getOrNull()
 
     override suspend fun playlistTracks(session: Session, id: String): List<Item> =
         if (session.isDeviceLibrary()) emptyList() else server.playlistTracks(session, id)
@@ -377,10 +437,33 @@ class AndroidDeviceMusicApi(
     ): List<com.mocharealm.bell.domain.repository.RemotePlaybackDevice> =
         if (session.isDeviceLibrary()) emptyList() else server.playbackDevices(session)
 
-    private suspend fun deviceTracks(): List<DeviceTrack> = withContext(Dispatchers.IO) {
-        cachedDeviceTracks ?: synchronized(deviceTracksLock) {
-            cachedDeviceTracks ?: queryDeviceTracks().also { cachedDeviceTracks = it }
+    private suspend fun deviceIndex(): DeviceIndex = withContext(Dispatchers.IO) {
+        cachedDeviceIndex ?: synchronized(deviceTracksLock) {
+            cachedDeviceIndex ?: buildDeviceIndex(queryDeviceTracks()).also {
+                cachedDeviceIndex = it
+            }
         }
+    }
+
+    private fun buildDeviceIndex(tracks: List<DeviceTrack>): DeviceIndex {
+        val songs = tracks.map(DeviceTrack::toItem)
+        val albumItems = albums(tracks)
+        val artistItems = artists(tracks)
+        val byArtist = tracks
+            .flatMap { track ->
+                listOf(track.artistKey to track, track.albumArtistKey to track)
+            }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, values) -> values.distinctBy(DeviceTrack::id) }
+        return DeviceIndex(
+            tracks = tracks,
+            tracksById = tracks.associateBy(DeviceTrack::id),
+            tracksByAlbum = tracks.groupBy(DeviceTrack::albumIdentifier),
+            tracksByArtist = byArtist,
+            albums = albumItems,
+            artists = artistItems,
+            itemsById = (songs + albumItems + artistItems).associateBy(Item::id),
+        )
     }
 
     private fun queryDeviceTracks(): List<DeviceTrack> {
@@ -398,7 +481,8 @@ class AndroidDeviceMusicApi(
                 MediaStore.Audio.Media.YEAR,
                 MediaStore.Audio.Media.MIME_TYPE,
                 MediaStore.Audio.Media.DATE_ADDED,
-                MediaStore.MediaColumns.DATA,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH,
             )
         val cursor =
             resolver.query(
@@ -435,11 +519,11 @@ class AndroidDeviceMusicApi(
                             albumArtist = albumArtist,
                             durationMs = duration,
                             trackNumber = result.long(MediaStore.Audio.Media.TRACK).toInt(),
-                            year =
-                                result.long(MediaStore.Audio.Media.YEAR).toInt().takeIf { it > 0 },
+                            year = result.long(MediaStore.Audio.Media.YEAR).toInt().takeIf { it > 0 },
                             mimeType = result.string(MediaStore.Audio.Media.MIME_TYPE),
                             dateAdded = dateAdded,
-                            dataPath = result.string(MediaStore.MediaColumns.DATA),
+                            displayName = result.string(MediaStore.MediaColumns.DISPLAY_NAME),
+                            relativePath = result.string(MediaStore.MediaColumns.RELATIVE_PATH),
                         )
                     )
                 }
@@ -502,6 +586,16 @@ class AndroidDeviceMusicApi(
 
     private fun Session.isDeviceLibrary() = protocol == ServerProtocol.Device
 
+    private data class DeviceIndex(
+        val tracks: List<DeviceTrack>,
+        val tracksById: Map<Long, DeviceTrack>,
+        val tracksByAlbum: Map<String, List<DeviceTrack>>,
+        val tracksByArtist: Map<String, List<DeviceTrack>>,
+        val albums: List<Item>,
+        val artists: List<Item>,
+        val itemsById: Map<String, Item>,
+    )
+
     private data class DeviceTrack(
         val id: Long,
         val title: String,
@@ -515,7 +609,8 @@ class AndroidDeviceMusicApi(
         val year: Int?,
         val mimeType: String?,
         val dateAdded: Long,
-        val dataPath: String?,
+        val displayName: String?,
+        val relativePath: String?,
     ) {
         val artistKey: String
             get() =

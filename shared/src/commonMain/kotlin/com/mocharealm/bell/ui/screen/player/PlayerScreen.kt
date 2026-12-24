@@ -719,12 +719,10 @@ internal fun PlayerScreen(
                                 paused = screenState.audio.paused,
                                 seek = seek,
                                 onSeekChange = { seek = it },
-                                onSeekFinished = {
-                                    seek?.let {
-                                        viewModel.accept(
-                                            PlayerIntent.Seek((it * duration).toLong())
-                                        )
-                                    }
+                                onSeekFinished = { fraction ->
+                                    viewModel.accept(
+                                        PlayerIntent.Seek((fraction * duration).toLong())
+                                    )
                                     seek = null
                                     revealControls()
                                 },
