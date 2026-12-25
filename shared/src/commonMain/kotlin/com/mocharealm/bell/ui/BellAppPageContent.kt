@@ -402,12 +402,14 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                 )
             else -> {
                 val songs =
-                    when {
-                        pageRoute.startsWith(Routes.ArtistPrefix) ->
-                            pageCatalog.songs.filter {
-                                pageRoute.removePrefix(Routes.ArtistPrefix) in it.artists
-                            }
-                        else -> pageCatalog.songs
+                    remember(pageCatalog.songs, pageRoute) {
+                        when {
+                            pageRoute.startsWith(Routes.ArtistPrefix) ->
+                                pageCatalog.songs.filter {
+                                    pageRoute.removePrefix(Routes.ArtistPrefix) in it.artists
+                                }
+                            else -> pageCatalog.songs
+                        }
                     }
                 SongsScreen(
                     state =

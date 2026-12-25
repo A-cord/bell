@@ -12,8 +12,10 @@ import com.mocharealm.bell.domain.repository.LibraryPreferencesRepository
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import com.mocharealm.bell.domain.repository.SavedLibrary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 data class MusicLibrarySnapshot(
     val albums: List<Item>,
@@ -79,21 +81,10 @@ class LoadMusicLibrary(
         val a = albums.await()
         val s = songs.await()
         val p = playlists.await()
-        val albumIndex = a.associateBy { it.id }
-        fun List<Item>.asAlbums() = mapNotNull { item ->
-            when (item.type) {
-                "MusicAlbum" -> albumIndex[item.id] ?: item
-                "Audio" -> item.albumId?.let(albumIndex::get)
-                else -> null
-            }
-        }
-            .distinctBy { it.id }
-        val l = latest.await().asAlbums().ifEmpty { a.sortedByDescending { it.created }.take(24) }
-        val r = recent.await()
-        val g = genres.await()
-        val recommendations =
-            picks?.await()?.filter { it.userData.likes != false }?.asAlbums()
-                ?: previousRecommendations
+        val latestItems = latest.await()
+        val recentItems = recent.await()
+        val genreItems = genres.await()
+        val recommendationItems = picks?.await()
         val prefs = preferences.await()
         suspend fun savedItems(ids: List<String>): List<Item> {
             val found =
@@ -105,22 +96,62 @@ class LoadMusicLibrary(
         val userProfile = profile.await()
         val ar = artists.await()
 
-        media.saveLibrary(session, SavedLibrary(a, s, p, ar, pins, l))
-        MusicLibrarySnapshot(
-            a,
-            s,
-            p,
-            l,
-            r.asAlbums().take(24),
-            recommendations,
-            g,
-            pins,
-            history,
-            userProfile,
-            ar,
-            (r + s.filter { it.userData.favorite }).distinctBy { it.id }.take(3),
-            librarySections = prefs.librarySections,
+        // Large catalogs can contain thousands of tracks. Their grouping, sorting and derived
+        // collections are pure CPU work; keep that work off the UI dispatcher used by the
+        // ViewModel so opening or refreshing a library does not block frame production.
+        val snapshot =
+            withContext(Dispatchers.Default) {
+                val albumIndex = a.associateBy { it.id }
+                fun List<Item>.asAlbums() =
+                    mapNotNull { item ->
+                        when (item.type) {
+                            "MusicAlbum" -> albumIndex[item.id] ?: item
+                            "Audio" -> item.albumId?.let(albumIndex::get)
+                            else -> null
+                        }
+                    }
+                        .distinctBy { it.id }
+
+                val latestAlbums =
+                    latestItems.asAlbums().ifEmpty { a.sortedByDescending { it.created }.take(24) }
+                val recentlyPlayed = recentItems.asAlbums().take(24)
+                val recommendations =
+                    recommendationItems?.filter { it.userData.likes != false }?.asAlbums()
+                        ?: previousRecommendations
+                val mixSeeds =
+                    (recentItems + s.filter { it.userData.favorite })
+                        .distinctBy { it.id }
+                        .take(3)
+
+                MusicLibrarySnapshot(
+                    albums = a,
+                    songs = s,
+                    playlists = p,
+                    latest = latestAlbums,
+                    recentlyPlayed = recentlyPlayed,
+                    recommendations = recommendations,
+                    genres = genreItems,
+                    pins = pins,
+                    searchHistory = history,
+                    profile = userProfile,
+                    artists = ar,
+                    mixSeeds = mixSeeds,
+                    librarySections = prefs.librarySections,
+                )
+            }
+
+        media.saveLibrary(
+            session,
+            SavedLibrary(
+                albums = snapshot.albums,
+                songs = snapshot.songs,
+                playlists = snapshot.playlists,
+                artists = snapshot.artists,
+                pins = snapshot.pins,
+                latest = snapshot.latest,
+            ),
         )
+        snapshot
     }
 
     suspend fun mixes(session: Session, seeds: List<Item>): List<MusicMix> = coroutineScope {

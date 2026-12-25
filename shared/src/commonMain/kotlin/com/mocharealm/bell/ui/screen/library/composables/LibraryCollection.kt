@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,6 +36,8 @@ import com.mocharealm.bell.resources.library_sort_z_to_a
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal enum class LibrarySort(val label: StringResource, val usesDates: Boolean = false) {
     Title(Res.string.library_sort_title),
@@ -58,65 +61,104 @@ internal class LibraryCollection(
 
     @Composable
     fun menu(): List<MusicMenuAction> {
-        val actions = mutableListOf<MusicMenuAction>()
-        if (allowsGrid) actions += libraryLayoutMenu(grid) { grid = it }
-        options.forEachIndexed { index, option ->
-            val active = sort == option
-            val subtitle =
-                if (active && option != LibrarySort.PlaylistType) {
-                    stringResource(
-                        if (option.usesDates) {
-                            if (reversed) Res.string.library_sort_oldest
-                            else Res.string.library_sort_newest
-                        } else {
-                            if (reversed) Res.string.library_sort_z_to_a
-                            else Res.string.library_sort_a_to_z
+        // Keep callbacks stable so the layout actions and parent header context can be reused.
+        val onGridChanged = remember(this) { { value: Boolean -> grid = value } }
+        val layoutActions =
+            if (allowsGrid) libraryLayoutMenu(grid, onGridChanged) else emptyList()
+        val optionTitles = options.map { it to stringResource(it.label) }
+        val oldestLabel = stringResource(Res.string.library_sort_oldest)
+        val newestLabel = stringResource(Res.string.library_sort_newest)
+        val descendingLabel = stringResource(Res.string.library_sort_z_to_a)
+        val ascendingLabel = stringResource(Res.string.library_sort_a_to_z)
+
+        return remember(
+            grid,
+            sort,
+            reversed,
+            layoutActions,
+            optionTitles,
+            oldestLabel,
+            newestLabel,
+            descendingLabel,
+            ascendingLabel,
+        ) {
+            buildList {
+                addAll(layoutActions)
+                optionTitles.forEachIndexed { index, (option, title) ->
+                    val active = sort == option
+                    val subtitle =
+                        if (active && option != LibrarySort.PlaylistType) {
+                            if (option.usesDates) {
+                                if (reversed) oldestLabel else newestLabel
+                            } else {
+                                if (reversed) descendingLabel else ascendingLabel
+                            }
+                        } else null
+                    add(
+                        MusicMenuAction(
+                            title = title,
+                            icon = "",
+                            selected = active,
+                            subtitle = subtitle,
+                            separatorBefore = allowsGrid && index == 0,
+                        ) {
+                            if (sort == option && option != LibrarySort.PlaylistType) {
+                                reversed = !reversed
+                            } else {
+                                sort = option
+                                reversed = false
+                            }
                         }
                     )
-                } else null
-            actions +=
-                MusicMenuAction(
-                    title = stringResource(option.label),
-                    icon = "",
-                    selected = active,
-                    subtitle = subtitle,
-                    separatorBefore = allowsGrid && index == 0,
-                ) {
-                    if (sort == option && option != LibrarySort.PlaylistType) {
-                        reversed = !reversed
-                    } else {
-                        sort = option
-                        reversed = false
-                    }
                 }
+            }
         }
-        return actions
     }
 
     @Composable
-    fun sorted(items: List<Item>): List<Item> =
-        remember(items, sort, reversed) {
-            val title =
-                compareBy<Item> {
-                    it.sortName?.takeIf(String::isNotBlank)?.lowercase() ?: it.name.lowercase()
-                }
-            val order =
-                when (sort) {
-                    LibrarySort.Title -> if (reversed) title.reversed() else title
-                    LibrarySort.Added -> dateOrder { it.created }
-                    LibrarySort.LastPlayed -> dateOrder { it.userData.lastPlayed }
-                    LibrarySort.Updated -> dateOrder { it.lastMediaAdded }
-                    LibrarySort.PlaylistType -> compareBy { it.mediaType.orEmpty() }
-                    LibrarySort.Artist ->
-                        compareBy<Item> { it.artist.lowercase() }
-                            .let {
-                                if (reversed) it.reversed() else it
+    fun sorted(items: List<Item>): List<Item> {
+        val currentSort = sort
+        val currentReversed = reversed
+        // Sorting a large local library on the composition thread can miss frame deadlines.
+        // Keep the current list visible while the new order is calculated on a worker.
+        val sortedItems by
+            produceState(
+                initialValue = items,
+                key1 = items,
+                key2 = currentSort,
+                key3 = currentReversed,
+            ) {
+                value =
+                    withContext(Dispatchers.Default) {
+                        val title =
+                            compareBy<Item> {
+                                it.sortName?.takeIf(String::isNotBlank)?.lowercase()
+                                    ?: it.name.lowercase()
                             }
-                }
-            items.sortedWith(order.then(title))
-        }
+                        val order =
+                            when (currentSort) {
+                                LibrarySort.Title ->
+                                    if (currentReversed) title.reversed() else title
+                                LibrarySort.Added -> dateOrder({ it.created }, currentReversed)
+                                LibrarySort.LastPlayed ->
+                                    dateOrder({ it.userData.lastPlayed }, currentReversed)
+                                LibrarySort.Updated ->
+                                    dateOrder({ it.lastMediaAdded }, currentReversed)
+                                LibrarySort.PlaylistType -> compareBy { it.mediaType.orEmpty() }
+                                LibrarySort.Artist ->
+                                    compareBy<Item> { it.artist.lowercase() }
+                                        .let { if (currentReversed) it.reversed() else it }
+                            }
+                        items.sortedWith(order.then(title))
+                    }
+            }
+        return sortedItems
+    }
 
-    private fun dateOrder(value: (Item) -> String?): Comparator<Item> =
+    private fun dateOrder(
+        value: (Item) -> String?,
+        reversed: Boolean,
+    ): Comparator<Item> =
         compareBy(nullsLast(if (reversed) naturalOrder<String>() else reverseOrder<String>())) {
             value(it)?.takeUnless { date -> date.startsWith("0001-") }
         }

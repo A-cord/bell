@@ -140,8 +140,9 @@ internal fun BellAppContent(
 ) {
     val displayLocaleTag = preferences["general.language"] ?: "system"
 
-    val routeTitles =
-        (listOf(
+    val routeTitleRoutes =
+        remember {
+            (listOf(
                 Routes.Home,
                 Routes.Library,
                 Routes.Search,
@@ -199,7 +200,10 @@ internal fun BellAppContent(
                     Routes.settingsInfo(Routes.SettingsAudio, "spatial-audio"),
                     Routes.settingsInfo(Routes.SettingsAudio, "output"),
                 ))
-            .associateWith { routeTitle(it, displayLocaleTag) }
+        }
+    val localizedRouteTitles =
+        routeTitleRoutes.map { route -> route to routeTitle(route, displayLocaleTag) }
+    val routeTitles = remember(localizedRouteTitles) { localizedRouteTitles.toMap() }
 
     val menuStrings = rememberMenuStrings()
     val headerStrings =
@@ -257,11 +261,14 @@ internal fun BellAppContent(
             clientPreferences[RecentlyAddedLayoutPreference] != "list",
             onRecentlyAddedLayoutChanged,
         )
-    // LibraryCollection.menu() reads localized Compose resources, so build it
-    // directly in the composable scope rather than inside remember's calculation.
+    // The individual menus are remembered by LibraryCollection; preserve the aggregate map too,
+    // otherwise every root recomposition invalidates the header and its remembered content.
+    val currentCollectionMenus =
+        collections.mapValues { (_, collection) -> collection.menu() }
     val collectionMenus =
-        collections.mapValues { (_, collection) -> collection.menu() } +
-            (Routes.Recent to recentlyAddedMenu)
+        remember(currentCollectionMenus, recentlyAddedMenu) {
+            currentCollectionMenus + (Routes.Recent to recentlyAddedMenu)
+        }
     val navigator = remember { NavigationViewModel(initialRoute) }
     val scope = rememberCoroutineScope()
     val navigation by navigator.state.collectAsState()
@@ -654,16 +661,17 @@ internal fun BellAppContent(
                                             playerState = pagePlayerState,
                                         )
                                     }
-                                val mixTitles =
-                                    detailOwners
-                                        .mapNotNull { (detailKey, owner) ->
-                                            val album = owner.state.value.album
-                                            if (album?.type == "Mix") {
-                                                detailKey to
-                                                    stringResource(Res.string.mix_title, album.name)
-                                            } else null
-                                        }
-                                        .toMap()
+                                val localizedMixTitles =
+                                    detailOwners.mapNotNull { (detailKey, owner) ->
+                                        val album = owner.state.value.album
+                                        if (album?.type == "Mix") {
+                                            detailKey to
+                                                stringResource(Res.string.mix_title, album.name)
+                                        } else null
+                                    }
+                                val mixTitles = remember(localizedMixTitles) {
+                                    localizedMixTitles.toMap()
+                                }
                                 val headerContext =
                                     remember(
                                         catalogState,
