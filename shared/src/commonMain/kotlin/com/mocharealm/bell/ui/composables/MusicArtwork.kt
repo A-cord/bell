@@ -115,6 +115,11 @@ private data class ArtworkLookupIndex(
     val mixBySeedId: Map<String, MusicMix>,
 )
 
+private val EmptyArtworkLookupState =
+    object : State<ArtworkLookupIndex?> {
+        override val value: ArtworkLookupIndex? = null
+    }
+
 /**
  * A one-snapshot cache shared by all visible artwork tiles. Building the indexes is O(library
  * size), so it must happen on Dispatchers.Default and only once for a given immutable snapshot.
@@ -173,11 +178,16 @@ private fun rememberArtworkLookupIndex(
     state: MusicArtworkState,
     enabled: Boolean,
 ): State<ArtworkLookupIndex?> {
+    // Most visible tiles have their own image metadata and never need a catalogue lookup.
+    // Do not launch a no-op producer or subscribe each of those tiles to the complete library
+    // snapshots; this is especially important in album grids and track lists.
+    if (!enabled) return EmptyArtworkLookupState
+
     val songs = state.songs
     val albums = state.albums
     val mixes = state.mixes
-    return produceState<ArtworkLookupIndex?>(null, enabled, songs, albums, mixes) {
-        value = if (enabled) ArtworkLookupIndexCache.get(songs, albums, mixes) else null
+    return produceState<ArtworkLookupIndex?>(null, songs, albums, mixes) {
+        value = ArtworkLookupIndexCache.get(songs, albums, mixes)
     }
 }
 
@@ -451,17 +461,29 @@ internal fun MusicArtwork(
     }
 }
 
-internal fun artworkRequestWidth(pixels: Float): Int =
-    when {
-        !pixels.isFinite() -> 600
-        pixels <= 128 -> 128
-        pixels <= 256 -> 256
-        pixels <= 384 -> 384
-        pixels <= 600 -> 600
-        pixels <= 900 -> 900
-        pixels <= 1200 -> 1200
-        else -> 1600
+internal fun artworkRequestWidth(pixels: Float): Int {
+    if (!pixels.isFinite()) return 600
+
+    // Keep requests in reusable 32px buckets, with a small overscan for density/layout rounding.
+    // The old 128/256/384/600 buckets could request 256px for a 56dp thumbnail and 600px for a
+    // ~410px album tile. That wastes decode, memory-bandwidth, and GPU texture-upload time while
+    // scrolling on high-density phones. Never request more than the previous quality buckets.
+    val previousBucket =
+        when {
+            pixels <= 128f -> 128
+            pixels <= 256f -> 256
+            pixels <= 384f -> 384
+            pixels <= 600f -> 600
+            pixels <= 900f -> 900
+            pixels <= 1200f -> 1200
+            else -> 1600
+        }
+    val overscanned = (pixels.coerceAtLeast(1f) * 1.08f).toInt().let { value ->
+        val roundedUp = ((value + 31) / 32) * 32
+        roundedUp.coerceAtLeast(128)
     }
+    return minOf(previousBucket, overscanned)
+}
 
 /** Resolve and decode independently of the mini and full player compositions. */
 @Composable

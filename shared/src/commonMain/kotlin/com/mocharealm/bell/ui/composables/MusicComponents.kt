@@ -215,7 +215,10 @@ internal fun AlbumTile(
             loadArtwork,
             9.dp,
             sharedKey = link.key,
-            shadowElevation = if (compact) 5.dp else 2.dp,
+            // Album grids can keep many large covers visible at once. Per-tile elevation
+            // forces additional shadow rendering on every artwork layer while scrolling;
+            // keep the compact pinned-card treatment, but avoid shadows on normal grid tiles.
+            shadowElevation = if (compact) 5.dp else 0.dp,
         )
         Spacer(Modifier.height(5.dp))
         MusicText(

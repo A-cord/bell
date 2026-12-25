@@ -35,3 +35,18 @@ No animation duration, easing, spring parameter, transition spec, alpha/scale cu
 - This is still a preference: Android, the device's variable-refresh policy, battery saver, thermal state, and user settings can override it. The actual active mode and app frame cadence must be measured on-device.
 - The frame-driven playback clock is not an FPS limiter. `withFrameNanos` waits for the next Compose frame; it does not tell the display to run at a lower rate. In this project the local clock is only active while the expanded player is visible, and the `IntState` is consumed by the player timeline/lyrics rather than the library list. It is therefore not a credible explanation for library scrolling feeling like 30 Hz when the player is collapsed. Throttling it would risk lyric/progress synchronization and is intentionally avoided.
 - The Android Library page is a `LazyColumn`. Its scroll path includes a dynamic large-title blur and Glasmio page/backdrop rendering. Those are plausible GPU/compositing costs, but cannot be diagnosed from source alone; they should be confirmed with a Perfetto FrameTimeline capture before visual changes are made.
+
+## Artwork-heavy scrolling follow-up
+
+- No app-wide 30 FPS limiter was found in the navigation or lazy-list scroll path. The Android window requests the fastest supported display mode; the system may still choose a different mode.
+- `MusicArtwork` previously created a coroutine-backed catalogue-lookup state for every tile, even when ordinary item metadata meant no lookup was needed. Tiles that do not need an index now reuse a shared immutable null state and do not subscribe to the full songs/albums/mixes snapshots.
+- Artwork request widths now use tighter reusable buckets with a small overscan and never exceed the previous bucket. This avoids requests such as 256px for a roughly 147px thumbnail and 600px for a roughly 410px album tile, reducing decode and texture-upload work without changing displayed layout or animation specs.
+- These are source-level reductions. The actual frame-time improvement remains unmeasured until the same artwork-heavy scroll is captured with Perfetto FrameTimeline on the target device.
+
+## Final artwork-heavy scroll pass (Dec 25)
+
+- Compared the artwork path used by the Artists list (48dp artwork, no elevation, no shared-artwork source key) with the album-grid path (`AlbumTile`, large square artwork, shared-artwork source key, and a per-tile shadow elevation).
+- Found a concrete rendering-cost difference: every regular album tile requested a 2dp shadow on its clipped artwork graphics layer. Several visible large covers therefore incur additional shadow rendering while the list scrolls. Normal album tiles now use zero elevation; the compact pinned-card variant retains its existing 5dp elevation. This does not change animation specs, image content, or navigation behavior.
+- Rechecked the project for explicit 30 FPS/frame-delay caps in Kotlin/Java/XML/Kotlin Gradle sources. No app-wide navigation or LazyColumn 30 FPS limiter was found. The mesh renderer is vsync-driven; the audio-spectrum sampling comment is not a UI frame-rate cap.
+- Rechecked `NativeMusicPage`: the large-title collapse/blur values are read in graphics-layer blocks rather than composition, and the standard page path has top-bar blur disabled unless a screen explicitly opts in. No additional animation changes were made.
+- Build validation attempted with `./gradlew :shared:compileAndroidMain --no-daemon`; it could not start because this environment cannot resolve `services.gradle.org` to download the configured Gradle 9.9.2 distribution. ZIP integrity and source-level checks are run separately. No claim of a successful Gradle build or device FPS measurement is made.
